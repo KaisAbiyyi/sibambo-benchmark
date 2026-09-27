@@ -33,7 +33,7 @@ The static manifest is [research-catalog.json](../apps/benchmark/src/lib/server/
 
 ## Build identity and workspace boundary
 
-The app Vite config calls [build-identity.ts](../tooling/research/build-identity.ts). It reads the root **package.json** and **bun.lock**, fingerprints the app source and all five shared package sources, and reports the result through **GET /__build.json**. Keep the workspace shape intact:
+The app Vite config calls [build-identity.ts](../tooling/research/build-identity.ts). It reads the root **package.json** and **bun.lock**, fingerprints non-test source files under the app and all five shared package `src` trees, and reports the result through **GET /__build.json**. Files ending in `.test.*` or `.spec.*` are excluded from the source fingerprint. Keep the workspace shape intact:
 
 - **apps/benchmark/**
 - **packages/contracts/**
