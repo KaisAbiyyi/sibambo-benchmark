@@ -2,7 +2,7 @@
 
 Benchmark is the model-import and research-record workspace. It offers E1–E3 historical import views and an E4 BOMC 1.2 capture workflow, then stores rendering observations and human evaluations in the current browser.
 
-[Repository overview](../../README.md) · [Architecture](../../docs/architecture.md) · [Data and evidence](../../docs/data-and-evidence.md) · [License](../../LICENSE)
+[Repository overview](../../README.md) · [Architecture](../../docs/architecture.md) · [Data and evidence](../../docs/data-and-evidence.md) · [Verification](../../docs/verification.md) · [License](../../LICENSE)
 
 ## Routes and workflow
 

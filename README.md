@@ -45,7 +45,7 @@ bun run test
 bun run build
 ~~~
 
-The app-specific package scripts are under **apps/benchmark/package.json**. These commands describe the available local workflow; test and build gates remain pending until the repository owner reports verified results.
+The app-specific package scripts are under **apps/benchmark/package.json**. The frozen install and local production build passed for this staged snapshot; the check, unit, and browser-test suites were not rerun here. See [Verification and release status](docs/verification.md) for the exact limits of that evidence.
 
 ## Data and evidence
 
@@ -55,7 +55,7 @@ The publication catalog at **apps/benchmark/src/lib/server/research-catalog.json
 
 Use files from trusted sources until parsing budgets are in place. Admission checks and provenance metadata do not make arbitrary files safe to parse.
 
-See [Architecture](docs/architecture.md) for routes, request flow, package boundaries, and Vercel settings. See [Data and evidence](docs/data-and-evidence.md) for storage, timing definitions, and limits. The app-specific guide is [apps/benchmark/README.md](apps/benchmark/README.md). See [LICENSE](LICENSE) for the project license.
+See [Architecture](docs/architecture.md) for routes, request flow, package boundaries, and Vercel settings. See [Data and evidence](docs/data-and-evidence.md) for storage, timing definitions, and limits. [Verification and release status](docs/verification.md) records the checks run for this snapshot. The app-specific guide is [apps/benchmark/README.md](apps/benchmark/README.md). See [LICENSE](LICENSE) for the project license.
 
 ## Vercel preview
 
