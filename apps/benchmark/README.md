@@ -44,7 +44,7 @@ The app uses the Vercel adapter when building in Vercel and the Node adapter for
 1. Connect this GitHub repository to enable branch and pull-request previews.
 2. Set **Root Directory** to **apps/benchmark**.
 3. Enable **Include source files outside of the Root Directory** for the shared **packages/** and **tooling/** folders.
-4. Use the root **bun.lock** for Bun installation and **bun run build** as the build command from the app root.
+4. Leave the install command auto-detected. Bun 1.3.10 found the root workspace and lockfile when installed from this app directory locally, but Vercel's hosted install path has not been verified; see [Vercel deployment](../../docs/deployment.md). Leave the SvelteKit build command at its default, or use **bun run build** from the app root if an override is needed.
 5. Leave output handling to the SvelteKit adapter.
 
 The preview has no registered artifacts until capture files are provisioned. Browser-local records remain in each visitor’s own browser and site origin.

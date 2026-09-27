@@ -33,7 +33,7 @@ The static manifest is [research-catalog.json](../apps/benchmark/src/lib/server/
 
 ## Build identity and workspace boundary
 
-The app Vite config calls [build-identity.ts](../tooling/research/build-identity.ts). It fingerprints non-test files under the app and five shared package `src` trees, their package manifests, selected SvelteKit/Vite/TypeScript/Playwright configuration files, the root **package.json** and **bun.lock**, and the build-identity helper. Files ending in `.test.*` or `.spec.*` under `src` are excluded. The result is reported through **GET /__build.json**. Keep the workspace shape intact:
+The app Vite config calls [build-identity.ts](../tooling/research/build-identity.ts). It fingerprints non-test files under `apps/benchmark/src` and the five shared package `src` trees, their package manifests, selected SvelteKit/Vite/TypeScript/Playwright configuration files, the root **package.json** and **bun.lock**, and the build-identity helper. Files ending in `.test.*` or `.spec.*` under `src` are excluded. The result is reported through **GET /__build.json**. Keep the workspace shape intact:
 
 - **apps/benchmark/**
 - **packages/contracts/**
@@ -47,6 +47,6 @@ An app-only copy cannot resolve the workspace imports or compute its build ident
 
 ## Vercel preview layout
 
-Use a Git-connected Vercel project for automatic preview deployments. Set Root Directory to **apps/benchmark**, enable **Include source files outside of the Root Directory** for the workspace packages and build helper, and use the root Bun lockfile for installation. Run **bun run build** from the app root. The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; let the adapter produce Vercel’s output.
+The intended Vercel project uses **apps/benchmark** as its Root Directory and includes source files outside that directory for the shared packages and build helper. The exact hosted Bun workspace installation is not verified; see [Vercel deployment](deployment.md) before creating a project. The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; leave output handling to the adapter.
 
 Vercel hosts the app routes and GET functions. It does not persist browser local storage or provide the app with a hosted capture store.
