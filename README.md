@@ -55,18 +55,8 @@ The publication catalog at **apps/benchmark/src/lib/server/research-catalog.json
 
 Use files from trusted sources until parsing budgets are in place. Admission checks and provenance metadata do not make arbitrary files safe to parse.
 
-See [Architecture](docs/architecture.md) for routes, request flow, package boundaries, and Vercel settings. See [Data and evidence](docs/data-and-evidence.md) for storage, timing definitions, and limits. [Verification and release status](docs/verification.md) records the checks run for this snapshot. The app-specific guide is [apps/benchmark/README.md](apps/benchmark/README.md). See [LICENSE](LICENSE) for the project license.
+See [Architecture](docs/architecture.md) for routes, request flow, and package boundaries. The [Vercel deployment guide](docs/deployment.md) records project settings and their current verification limit. See [Data and evidence](docs/data-and-evidence.md) for storage, timing definitions, and limits. [Verification and release status](docs/verification.md) records the checks run for this snapshot. The app-specific guide is [apps/benchmark/README.md](apps/benchmark/README.md). See [LICENSE](LICENSE) for the project license.
 
 ## Vercel preview
 
-The app config selects the Vercel adapter when the Vercel build environment is present and the Node adapter for local builds. Connect this GitHub repository to Vercel to get preview deployments for branch pushes and pull requests.
-
-Configure the Vercel project as follows:
-
-1. Set **Root Directory** to **apps/benchmark**.
-2. Enable **Include source files outside of the Root Directory**, because shared packages and the build-identity helper live at the repository root.
-3. Let Vercel detect Bun from the root **bun.lock**. Keep the install step at the workspace root.
-4. Set the build command to **bun run build**; Vercel runs it from **apps/benchmark**.
-5. Leave the output directory to the SvelteKit adapter.
-
-A Vercel preview serves the app, not a hosted research-data service. With the publication catalog empty and no capture files included, its catalog endpoint remains empty.
+The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and the unverified Bun workspace install detail. A Vercel deployment serves the app, not a hosted research-data service. With the publication catalog empty and no capture files included, its catalog endpoint remains empty.
