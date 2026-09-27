@@ -1,0 +1,52 @@
+# Architecture
+
+Benchmark is a SvelteKit app inside a Bun workspace. Its route UI and import workers live under **apps/benchmark**; the app shares data contracts, E4 import, provenance policy, scene preparation, and viewport code with five workspace packages. The Vite configuration computes a build identity from the app source and configuration, the shared package closure, the root workspace manifest and lockfile, and the build-identity helper.
+
+## Routes and browser flow
+
+| Route | Behavior |
+| --- | --- |
+| **/** | Loads browser-local runs and evaluations, compares observations, and imports or exports the dataset |
+| **/capture** | Admits an E4 BOMC 1.2 file and sidecar, sends artifact bytes to the E4 worker, mounts the prepared scene, and records a viewport observation |
+| **/historical/e1** | Admits and imports E1 tiered JSON in the historical worker |
+| **/historical/e2** | Admits and imports E2 canonical JSON v3 or gzip JSON in the historical worker |
+| **/historical/e3** | Admits and imports an E3 CleanPKG ZIP in the historical worker |
+| **GET /__build.json** | Returns the app build identity |
+
+The main page is implemented in [plus-page component](../apps/benchmark/src/routes/+page.svelte). The E4 workflow is in [capture page component](../apps/benchmark/src/routes/capture/+page.svelte). The historical route tree is under [src/routes/historical](../apps/benchmark/src/routes/historical).
+
+The browser reads the user-selected artifact and sidecar, checks admission requirements, and transfers the admitted bytes to an app-owned worker. The worker returns parsed and prepared geometry for the viewport. A run is saved only after the user captures an observation. Uploading a file alone does not create a saved run.
+
+## Server API
+
+The app exposes GET-only server routes:
+
+| Method and route | Behavior |
+| --- | --- |
+| **GET /__build.json** | Returns commit, build fingerprints, workspace closure, version, and capture time |
+| **GET /api/research/catalog** | Returns available static-catalog rows; an optional **engine** query filters to E1, E2, E3, or E4 |
+| **GET /api/research/artifacts/{id}** | Streams a registered file after checking its declared byte count and SHA-256 |
+
+There are no POST, PUT, PATCH, or DELETE handlers and no server endpoint that accepts uploads or writes research datasets. The UI imports and exports dataset JSON in the browser.
+
+The static manifest is [research-catalog.json](../apps/benchmark/src/lib/server/research-catalog.json). The published copy is intentionally **[]**. The catalog reader in [research-catalog.ts](../apps/benchmark/src/lib/server/research-catalog.ts) only exposes entries whose files are present under the configured capture root and whose byte counts match the manifest. With the publication catalog empty, **GET /api/research/catalog** returns **[]**, and artifact IDs are unknown. No SKP or BOMC capture binaries are included. Provisioning files later requires a catalog entry and the matching artifact; it does not create a database or durable storage service.
+
+## Build identity and workspace boundary
+
+The app Vite config calls [build-identity.ts](../tooling/research/build-identity.ts). It reads the root **package.json** and **bun.lock**, fingerprints the app source and all five shared package sources, and reports the result through **GET /__build.json**. Keep the workspace shape intact:
+
+- **apps/benchmark/**
+- **packages/contracts/**
+- **packages/e4-import/**
+- **packages/provenance/**
+- **packages/scene-runtime/**
+- **packages/viewport/**
+- **tooling/research/build-identity.ts**
+
+An app-only copy cannot resolve the workspace imports or compute its build identity.
+
+## Vercel preview layout
+
+Use a Git-connected Vercel project for automatic preview deployments. Set Root Directory to **apps/benchmark**, enable **Include source files outside of the Root Directory** for the workspace packages and build helper, and use the root Bun lockfile for installation. Run **bun run build** from the app root. The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; let the adapter produce Vercel’s output.
+
+Vercel hosts the app routes and GET functions. It does not persist browser local storage or provide the app with a hosted capture store.
