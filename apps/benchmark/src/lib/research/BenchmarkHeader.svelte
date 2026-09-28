@@ -2,15 +2,64 @@
 	import { onMount } from 'svelte';
 	import '$lib/research/platform.css';
 	let { current, historicalEngine = 'e1' }: { current: 'dataset' | 'capture' | 'historical'; historicalEngine?: 'e1' | 'e2' | 'e3' } = $props();
-	const build = __SIBAMBO_APP_BUILD__;
+	const build = __SIBAMBO_APP_BUILD__ as typeof __SIBAMBO_APP_BUILD__ & {
+		workingTree?: {
+			buildInputModifiedPaths: string[];
+			buildInputUntrackedPaths: string[];
+			otherModifiedPaths: string[];
+			otherUntrackedPaths: string[];
+			generatedOutputPaths: string[];
+		};
+	};
+	const routeLabel = $derived(current === 'dataset' ? 'Dataset' : current === 'capture' ? 'E4 capture' : `${historicalEngine.toUpperCase()} capture`);
 	let darkMode = $state(false);
+	let updateState = $state<'checking' | 'current' | 'newer' | 'unknown'>('checking');
+	let liveCommit = $state('');
+	let updateCheckController: AbortController | null = null;
 	const historicalHref = $derived(`/historical/${historicalEngine}`);
+	function pathSummary(paths: string[] | undefined) { return paths ? paths.length ? paths.join(', ') : 'None detected.' : 'Unavailable.'; }
 
 	onMount(() => {
 		const saved = localStorage.getItem('sibambo-theme');
 		darkMode = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
 		applyTheme();
+		void checkForUpdates();
+		const checkWhenVisible = () => {
+			if (document.visibilityState === 'visible') void checkForUpdates();
+		};
+		const timer = window.setInterval(checkWhenVisible, 30_000);
+		window.addEventListener('focus', checkWhenVisible);
+		window.addEventListener('online', checkWhenVisible);
+		document.addEventListener('visibilitychange', checkWhenVisible);
+		return () => {
+			window.clearInterval(timer);
+			window.removeEventListener('focus', checkWhenVisible);
+			window.removeEventListener('online', checkWhenVisible);
+			document.removeEventListener('visibilitychange', checkWhenVisible);
+			updateCheckController?.abort();
+		};
 	});
+
+	async function checkForUpdates() {
+		if (updateCheckController) return;
+		const controller = new AbortController();
+		updateCheckController = controller;
+		if (updateState !== 'newer') updateState = 'checking';
+		try {
+			const response = await fetch('/__build.json', { cache: 'no-store', signal: controller.signal });
+			if (!response.ok) throw new Error('Build identity request failed.');
+			const live = await response.json() as { commit?: unknown };
+			if (typeof live.commit !== 'string' || !/^[a-f0-9]{40}$/i.test(live.commit)) throw new Error('Build identity response has no valid commit SHA.');
+			liveCommit = live.commit;
+			updateState = live.commit === build.commit ? 'current' : 'newer';
+		} catch {
+			if (!controller.signal.aborted) updateState = 'unknown';
+		} finally {
+			if (updateCheckController === controller) updateCheckController = null;
+		}
+	}
+
+	function reloadForNewBuild() { window.location.reload(); }
 
 	function applyTheme() {
 		document.documentElement.dataset.theme = darkMode ? 'dark' : 'light';
@@ -37,6 +86,7 @@
 		</span>
 		<span class="brand-name">Sibambo</span>
 		<span class="app-badge">BENCHMARK</span>
+		<span class="route-badge">{routeLabel}</span>
 	</a>
 
 	<nav class="app-switcher" aria-label="Sibambo apps and Benchmark routes">
@@ -49,13 +99,26 @@
 
 	<div class="header-actions">
 		<details class="mobile-app-menu">
-			<summary>Apps</summary>
+			<summary>Menu</summary>
 			<div class="mobile-app-menu-panel">
 				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace</a>
 				<a href="https://sibambo-editor.vercel.app/">Editor workspace</a>
+				<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Benchmark dataset</a>
+				<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
+				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical capture</a>
 				<details class="mobile-build-details">
-					<summary>Build information</summary>
-					<output aria-label="Build fingerprint">{build.sourceSha256}</output>
+					<summary>Build {build.commit.slice(0, 8)} information</summary>
+					<div class="mobile-build-detail-content">
+						<p><strong>Running commit</strong><code>{build.commit}</code></p>
+						<p><strong>Source fingerprint</strong><code>{build.sourceSha256}</code></p>
+						<p><strong>Update check</strong><span>{updateState === 'checking' ? 'Checking live build…' : updateState === 'current' ? 'Live build matches this running commit.' : updateState === 'newer' ? `Live build ${liveCommit.slice(0, 8)} differs from this running commit.` : 'Update status unknown. The running build label is unchanged.'}</span></p>
+						<p><strong>Build input modified</strong><code>{pathSummary(build.workingTree?.buildInputModifiedPaths)}</code></p>
+						<p><strong>Build input untracked</strong><code>{pathSummary(build.workingTree?.buildInputUntrackedPaths)}</code></p>
+						<p><strong>Other modified</strong><code>{pathSummary(build.workingTree?.otherModifiedPaths)}</code></p>
+						<p><strong>Other untracked</strong><code>{pathSummary(build.workingTree?.otherUntrackedPaths)}</code></p>
+						<p><strong>Generated output</strong><code>{pathSummary(build.workingTree?.generatedOutputPaths)}</code></p>
+						{#if updateState === 'newer'}<button type="button" class="mobile-reload" onclick={reloadForNewBuild}>New build available · Reload</button>{/if}
+					</div>
 				</details>
 			</div>
 		</details>
@@ -67,14 +130,21 @@
 			{/if}
 		</button>
 		<details class="build-details">
-			<summary aria-label="Build information">Build {build.sourceSha256.slice(0, 8)}</summary>
-			<output data-testid="build-fingerprint" aria-label="Build fingerprint">{build.sourceSha256}</output>
+			<summary aria-label="Build information">Build {build.commit.slice(0, 8)}</summary>
+			<div class="build-detail-panel">
+				<p><strong>Running commit</strong><code>{build.commit}</code></p>
+				<p><strong>Source fingerprint</strong><code data-testid="build-fingerprint">{build.sourceSha256}</code></p>
+				<p><strong>Update check</strong><span>{updateState === 'checking' ? 'Checking live build…' : updateState === 'current' ? 'Live build matches this running commit.' : updateState === 'newer' ? `Live build ${liveCommit.slice(0, 8)} differs from this running commit.` : 'Update status unknown. The running build label is unchanged.'}</span></p>
+				<p><strong>Build input modified</strong><code>{pathSummary(build.workingTree?.buildInputModifiedPaths)}</code></p>
+				<p><strong>Build input untracked</strong><code>{pathSummary(build.workingTree?.buildInputUntrackedPaths)}</code></p>
+				<p><strong>Other modified</strong><code>{pathSummary(build.workingTree?.otherModifiedPaths)}</code></p>
+				<p><strong>Other untracked</strong><code>{pathSummary(build.workingTree?.otherUntrackedPaths)}</code></p>
+				<p><strong>Generated output</strong><code>{pathSummary(build.workingTree?.generatedOutputPaths)}</code></p>
+				<p><strong>Build captured</strong><span>{build.capturedAt}</span></p>
+			</div>
 		</details>
 	</div>
+	{#if updateState === 'newer'}
+		<button type="button" class="build-update" onclick={reloadForNewBuild} aria-label="New build available · Reload">New build available · Reload</button>
+	{/if}
 </header>
-
-<nav class="mobile-routebar" aria-label="Benchmark mobile navigation">
-	<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
-	<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
-	<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
-</nav>

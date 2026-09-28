@@ -1,12 +1,14 @@
 <script lang="ts">
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { VISUAL_CRITERIA, type BenchmarkRun, type ResearchDataset, type VisualEvaluation } from './types';
 	import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, loadDataset, saveEvaluation, importDataset, MAX_RESEARCH_DATASET_JSON_BYTES } from './dataset';
 	import { sameLoadAttempt } from './observations';
 	import { readBoundedJsonText } from '@sibambo/provenance';
+	type DatasetTask = 'inspect' | 'compare';
 
 	let dataset = $state<ResearchDataset | null>(null);
+	let activeTask = $state<DatasetTask | null>(null);
 	let error = $state('');
 	let notice = $state('');
 	let importInput: HTMLInputElement;
@@ -23,7 +25,13 @@
 	let notes = $state('');
 	let ratings = $state<Record<string, number | null>>({});
 
-	onMount(() => refresh());
+	onMount(() => {
+		refresh();
+		const followHash = () => { void activateHashLink(window.location.hash); };
+		followHash();
+		window.addEventListener('hashchange', followHash);
+		return () => window.removeEventListener('hashchange', followHash);
+	});
 	let requestedRunId = $derived(page.url.searchParams.get('run') ?? '');
 	let appliedRequestedRunId = '';
 	let lastDraftRunId = '';
@@ -34,6 +42,7 @@
 		const requested = currentDataset?.runs.find((run) => run.id === requestedId);
 		if (!requested) return;
 		appliedRequestedRunId = requestedId;
+		activeTask = 'inspect';
 		leftId = requested.id;
 		if (untrack(() => rightId) === requested.id) rightId = currentDataset?.runs.find((run) => run.id !== requested.id)?.id ?? requested.id;
 		if (requested.status === 'ready' && requested.renderer?.ready) selectedId = requested.id;
@@ -60,6 +69,20 @@
 	}
 
 	function getRun(id: string): BenchmarkRun | undefined { return dataset?.runs.find((run) => run.id === id); }
+	function chooseTask(task: DatasetTask) { activeTask = task; }
+	function returnToTasks() { activeTask = null; }
+	async function activateHashLink(hash: string) {
+		const sectionId = hash.replace(/^#/, '');
+		const taskByHash: Record<string, DatasetTask> = {
+			'engine-workspaces': 'compare', 'run-comparison': 'compare', 'run-inspection': 'inspect', 'human-evaluation': 'inspect'
+		};
+		const task = taskByHash[sectionId];
+		if (task) activeTask = task;
+		await tick();
+		const target = document.getElementById(sectionId);
+		if (target instanceof HTMLDetailsElement) target.open = true;
+		target?.scrollIntoView({ block: 'start' });
+	}
 	let left = $derived(getRun(leftId));
 	let right = $derived(getRun(rightId));
 	let selected = $derived(getRun(selectedId));
@@ -230,17 +253,33 @@
 </svelte:head>
 
 <main class="page">
-	<section class="hero"><div><p class="eyebrow">RENDERING STUDY · LOCAL DATASET</p><h1>Benchmark runs and visual review</h1><p class="lede">Compare saved run evidence, then record human ratings against an original reference. Stored records contain research metadata and screenshots, never live model geometry.</p></div><div class="count"><strong>{dataset?.runs.length ?? '—'}</strong><span>saved runs</span><strong>{dataset?.evaluations.length ?? '—'}</strong><span>evaluations</span></div></section>
-	<nav class="section-navigation" aria-label="Dataset sections">
-		<a href="#engine-workspaces">Engines</a>
-		<a href="#run-comparison" aria-label="Compare runs">Compare</a>
-		<a href="#human-evaluation">Rate</a>
-		<a href="#portable-records">Export</a>
-	</nav>
+	{#if !activeTask}
+		<section class="task-home" aria-labelledby="dataset-home-title">
+			<div class="home-heading"><div><p class="eyebrow">RENDERING STUDY · LOCAL DATASET</p><h1 id="dataset-home-title">Choose a Benchmark task</h1><p>Inspect one saved run, compare engine evidence, or open a capture workspace. Saved records stay in this browser until you export them.</p></div><div class="count"><strong>{dataset?.runs.length ?? '—'}</strong><span>saved runs</span><strong>{dataset?.evaluations.length ?? '—'}</strong><span>evaluations</span></div></div>
+			<div class="task-choices" aria-label="Benchmark tasks">
+				<button class="task-choice" type="button" onclick={() => chooseTask('inspect')}><strong>Inspect a run</strong><span>{dataset?.runs.length ? 'Review one saved model, its evidence label, and recorded measurements.' : 'Choose a saved run after opening or importing a dataset.'}</span></button>
+				<button class="task-choice" type="button" onclick={() => chooseTask('compare')}><strong>Compare engines</strong><span>Open an engine workspace or compare two saved rendering runs.</span></button>
+				<a class="task-choice" href="/capture"><strong>Open capture</strong><span>Load one E4 BOMC model and record a local rendering observation.</span></a>
+			</div>
+		</section>
+	{:else}
+		<section class="task-bar" aria-label="Current Benchmark task">
+			<div><strong>{activeTask === 'inspect' ? 'Inspect a run' : 'Compare engines'}</strong><span>{activeTask === 'inspect' ? left ? `${left.engine.toUpperCase()} · ${left.fileName} · ${left.provenance ? 'provenance matched' : 'file only'}` : 'Choose a saved run.' : 'Engine workspaces and stored run comparison'}</span></div>
+			<button type="button" onclick={returnToTasks}>All tasks</button>
+		</section>
+	{/if}
 	{#if error}<div class="message error" role="alert">{error}</div>{/if}
 	{#if notice}<div class="message success" role="status">{notice}</div>{/if}
+	{#if activeTask === 'inspect'}
+	<section id="run-inspection" class="panel run-inspection"><div class="section-title"><div><p class="eyebrow">ONE SAVED RUN</p><h2>Inspect a saved run</h2></div><label class="run-picker">Current run<select aria-label="Run to inspect" bind:value={leftId}>{#each dataset?.runs ?? [] as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
+		{#if left}<div class="run-inspection-grid"><article class="run-card"><div class="run-title"><span>ACTIVE RUN</span><strong>{left.engine.toUpperCase()} <small>· {left.status}</small></strong></div>{#if left.screenshot}<img class="thumb" src={left.screenshot} alt="Saved screenshot for {left.fileName}, {left.engine.toUpperCase()}" />{:else}<div class="thumb empty-thumb">No screenshot saved</div>{/if}<dl><dt>Model</dt><dd>{left.modelId === 'unknown' ? 'Unavailable' : left.modelId}</dd><dt>Evidence level</dt><dd>{left.provenance ? 'Provenance matched · operator-attested' : 'File-only · producer not recorded'}</dd><dt>File</dt><dd>{left.fileName}</dd><dt>Artifact hash</dt><dd class="hash">{left.artifactSha256}</dd><dt>Source hash</dt><dd class="hash">{modelHash(left) ?? 'Missing'}</dd><dt>Profile</dt><dd>{left.profile}</dd><dt>Saved</dt><dd>{new Date(left.createdAt).toLocaleString()}</dd></dl></article><details class="measurement-details"><summary>Recorded measurements and renderer evidence</summary>
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div class="metric-wrap" role="region" aria-label="Selected run measurements" tabindex="0"><table><caption>Timing labels name their clock origin; missing values are N/A.</caption><thead><tr><th scope="col">Measurement</th><th scope="col">Value</th></tr></thead><tbody>{#each metrics as item}<tr><th scope="row">{item.label}</th><td>{metric(left, item.key) ?? 'N/A'}</td></tr>{/each}<tr><th scope="row">Ready</th><td>{left.renderer?.ready ? 'Yes' : 'N/A'}</td></tr></tbody></table></div></details></div>{:else}<p class="empty-state">No saved runs yet. Open a capture or import a dataset JSON record to begin.</p>{/if}
+	</section>
+	{/if}
+	{#if activeTask === 'compare'}
 	<section id="engine-workspaces" class="panel engines"><div class="section-title"><div><p class="eyebrow">ENGINE WORKSPACES</p><h2>Choose a benchmark engine</h2></div><p>Each engine imports in a Benchmark-owned worker. Historical capture parity is a separate review gate. E4 remains a candidate pending cross-model validation.</p></div><div class="engine-grid">{#each ['e1', 'e2', 'e3', 'e4'] as engine, i}<a class="engine" href={engine === 'e4' ? '/capture' : `/historical/${engine}`}><span class="engine-label">ENGINE {i + 1}</span><strong>{engine.toUpperCase()}</strong><span>{engine === 'e1' ? 'Open tiered JSON 2.0 ↗' : engine === 'e2' ? 'Open canonical v3 ↗' : engine === 'e3' ? 'Open CleanPKG 1.0 ↗' : 'Open BOMC 1.2 capture ↗'}</span></a>{/each}</div></section>
-	<section id="run-comparison" class="panel"><div class="section-title"><div><p class="eyebrow">RUN COMPARISON</p><h2>Compare stored runs</h2></div><p>Saved screenshots and run metadata remain available without loading multiple models.</p></div>
+	<section id="run-comparison" class="panel"><div class="section-title"><div><p class="eyebrow">ENGINE COMPARISON</p><h2>Compare stored runs</h2></div><p>Saved screenshots and run metadata remain available without loading multiple models.</p></div>
 		{#if dataset?.runs.length}
 		<div class="selectors"><label>Run A<select bind:value={leftId}>{#each dataset.runs as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label><label>Run B<select bind:value={rightId}>{#each dataset.runs as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
 		{#if left && right}<div class="compare-grid">{#each [left, right] as run, i}<article class="run-card"><div class="run-title"><span>RUN {i ? 'B' : 'A'}</span><strong>{run.engine.toUpperCase()} <small>· {run.status}</small></strong></div>{#if run.screenshot}<img class="thumb" src={run.screenshot} alt="Saved screenshot for {run.fileName}, {run.engine.toUpperCase()}" />{:else}<div class="thumb empty-thumb">No screenshot saved</div>{/if}<dl><dt>Model</dt><dd>{run.modelId === 'unknown' ? 'Unavailable' : run.modelId}</dd><dt>Evidence level</dt><dd>{run.provenance ? 'Provenance matched · operator-attested' : 'File-only · producer not recorded'}</dd><dt>File</dt><dd>{run.fileName}</dd><dt>Source hash</dt><dd class="hash">{modelHash(run) ?? 'Missing'}</dd><dt>Profile</dt><dd>{run.profile}</dd><dt>Environment</dt><dd>{String(run.environment.browser ?? run.environment.userAgent ?? 'Unrecorded')} · {String(run.environment.platform ?? run.environment.os ?? run.environment.timezone ?? 'Unrecorded')}</dd></dl></article>{/each}</div>
@@ -250,7 +289,9 @@
 		<div class="metric-wrap" role="region" aria-label="Common run metrics" tabindex="0"><table><caption>Common run metrics · each timing label names its clock origin; missing values are N/A</caption><thead><tr><th scope="col">Metric</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead><tbody>{#each metrics as item}<tr><th scope="row">{item.label}</th><td>{metric(left, item.key) ?? 'N/A'}</td><td>{metric(right, item.key) ?? 'N/A'}</td></tr>{/each}<tr><th scope="row">Ready</th><td>{left.renderer?.ready ? 'Yes' : 'N/A'}</td><td>{right.renderer?.ready ? 'Yes' : 'N/A'}</td></tr></tbody></table></div>{/if}
 		{:else}<p class="empty-state">No saved runs yet. Run an engine benchmark and save its evidence to begin.</p>{/if}
 	</section>
-	<section id="human-evaluation" class="panel review"><div class="section-title"><div><p class="eyebrow">HUMAN EVALUATION</p><h2>Rate a saved run</h2></div><p>Use the same scale for every criterion: 1 is lowest, 5 is highest, and N/A means it cannot be judged.</p></div>
+	{/if}
+	{#if activeTask === 'inspect'}
+	<section id="human-evaluation" class="panel review"><div class="section-title"><div><p class="eyebrow">HUMAN EVALUATION</p><h2>Rate this run</h2></div><p>Use the same scale for every criterion: 1 is lowest, 5 is highest, and N/A means it cannot be judged.</p></div>
 		{#if dataset?.runs.length}<form onsubmit={submitEvaluation}><label class="wide">Ready rendered run<select bind:value={selectedId}>{#each dataset.runs.filter((run) => run.status === 'ready' && run.renderer?.ready) as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {run.modelId === 'unknown' ? 'ID unavailable' : run.modelId} · {run.provenance ? 'provenance-matched' : 'file-only'}</option>{/each}</select></label>
 		<div class="form-grid"><label>Evaluator pseudonym<input required bind:value={evaluatorId} autocomplete="off" /></label><label>Session ID<input required bind:value={sessionId} autocomplete="off" /></label><label>Original reference ID<input required bind:value={referenceId} autocomplete="off" /></label><label>Reference note<input bind:value={referenceNote} /></label></div>
 		<div class="reference-tools"><div><strong>View against the original</strong><p>Choose an optional local reference image for this session. It stays in this page and is not saved with the dataset. Reference IDs and notes are recorded as supplied; the image is not verified.</p><input bind:this={referenceInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={selectReference} /><button type="button" onclick={() => referenceInput?.click()}>Choose reference image</button>{#if referenceImageName}<span class="reference-name">{referenceImageName}</span><button type="button" class="clear-button" onclick={clearReferenceImage}>Clear image</button>{/if}</div><div class="reference-compare">{#if referenceImageUrl}<figure><img src={referenceImageUrl} alt="Local original reference image: {referenceImageName}" /><figcaption>Local reference · not stored</figcaption></figure>{:else}<div class="reference-placeholder">Original reference<br />Choose an image to preview</div>{/if}{#if selected?.screenshot}<figure><img src={selected.screenshot} alt="Saved engine rendering for {selected.fileName}" /><figcaption>{selected.engine.toUpperCase()} saved rendering</figcaption></figure>{:else}<div class="reference-placeholder">No saved rendering<br />for this run</div>{/if}</div></div>
@@ -262,16 +303,14 @@
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div class="table-scroll" role="region" aria-label="Saved evaluations" tabindex="0"><table><thead><tr><th>Evaluator</th><th>Session</th><th>Reference</th><th>Ratings (geometry · similarity · materials · color · detail · artifacts · overall)</th><th>Notes</th></tr></thead><tbody>{#each selectedEvaluations as evaluation}<tr><td>{evaluation.evaluatorId}</td><td>{evaluation.sessionId}</td><td>{evaluation.referenceId}<br /><small>{evaluation.referenceNote}</small></td><td>{VISUAL_CRITERIA.map(({ id }) => evaluation.ratings[id] ?? 'N/A').join(' · ')}</td><td>{evaluation.notes || '—'}</td></tr>{/each}</tbody></table></div>{:else}<p class="empty-state">No evaluation is linked to the selected run yet.</p>{/if}</div>
 	</section>
-	<section id="portable-records" class="panel exports"><div class="section-title"><div><p class="eyebrow">PORTABLE RESEARCH RECORDS</p><h2>Import and export</h2></div><p>JSON preserves the dataset for later import. CSV files are spreadsheet-safe; missing metrics and ratings export as N/A.</p></div><div class="actions"><button onclick={exportJson}>Export dataset JSON</button><button onclick={exportRuns}>Export run metrics CSV</button><button onclick={exportRatings}>Export evaluations CSV</button><button onclick={() => importInput.click()}>Import and merge JSON</button><input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={importFile} /></div><p class="storage-note">Portable JSON supports up to 16 MiB, including screenshots; this browser stores up to 8 MiB locally. Large imports may need older runs removed before they fit. Keep an exported copy for records that need to move between devices.</p></section>
+	{/if}
+	<details id="portable-records" class="records-details"><summary>Import and export research records</summary><section class="panel exports"><div class="section-title"><div><p class="eyebrow">PORTABLE RESEARCH RECORDS</p><h2>Import and export</h2></div><p>JSON preserves the dataset for later import. CSV files are spreadsheet-safe; missing metrics and ratings export as N/A.</p></div><div class="actions"><button onclick={exportJson}>Export dataset JSON</button><button onclick={exportRuns}>Export run metrics CSV</button><button onclick={exportRatings}>Export evaluations CSV</button><button onclick={() => importInput.click()}>Import and merge JSON</button><input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={importFile} /></div><p class="storage-note">Portable JSON supports up to 16 MiB, including screenshots; this browser stores up to 8 MiB locally. Large imports may need older runs removed before they fit. Keep an exported copy for records that need to move between devices.</p></section></details>
 	<footer>Ratings are ordinal and descriptive. Reference images and IDs are evaluator supplied; no automatic similarity score or model certification is produced.</footer>
 </main>
 
 <style>
 	.page { width: min(1220px, 100%); margin: 0 auto; padding: 0 24px 38px; }
-	.hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 34px; padding: 34px 0 26px; }
 	.eyebrow { margin: 0 0 8px; color: var(--color-primary); font-size: 9px; font-weight: 750; letter-spacing: .13em; }
-	.hero h1 { max-width: 700px; margin: 0; color: var(--color-text); font-size: clamp(26px, 3.6vw, 36px); font-weight: 750; letter-spacing: -.045em; line-height: 1.12; }
-	.lede { max-width: 650px; margin: 10px 0 0; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
 	.count { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 9px; color: var(--color-text-muted); font-size: 11px; }
 	.count strong { color: var(--color-primary-strong); font-size: 21px; }
 	.panel { margin: 13px 0; padding: 20px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface); box-shadow: var(--shadow-soft); }
@@ -349,8 +388,6 @@
 	}
 	@media (max-width: 700px) {
 		.page { padding: 0 14px 28px; }
-		.hero { grid-template-columns: 1fr; gap: 13px; padding: 25px 0 18px; }
-		.hero h1 { font-size: 28px; }
 		.count { grid-template-columns: auto auto auto auto; gap: 7px; }
 		.count strong { font-size: 17px; }
 		.panel { padding: 15px; }
@@ -363,10 +400,6 @@
 		.selectors, .compare-grid, .form-grid, .rating-list, .reference-compare { grid-template-columns: 1fr; }
 		.thumb { height: 175px; }
 		.summary-row { align-items: flex-start; flex-direction: column; }
-		.page .section-navigation { position: sticky; top: 48px; z-index: 8; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 -2px 10px; padding: 6px 0; border-bottom: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-bg) 96%, transparent); }
-		.page .section-navigation a { display: flex; min-width: 0; min-height: 44px; align-items: center; justify-content: center; padding: 3px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); color: var(--color-text-secondary); font-size: 10px; font-weight: 650; text-align: center; text-decoration: none; }
-		.page .section-navigation a:hover, .page .section-navigation a:focus-visible { border-color: var(--color-primary-border); color: var(--color-primary-strong); }
-		.page #engine-workspaces, .page #run-comparison, .page #human-evaluation, .page #portable-records { scroll-margin-top: 108px; }
 		.page .actions button, .page .reference-tools button, .page .selectors select, .page .form-grid input, .page .wide select, .page .wide textarea, .page .rating-list select { min-height: 44px; }
 		.page .rating-list label { min-height: 48px; font-size: 12px; }
 		.page .actions button { flex: 1 1 100%; text-align: center; }

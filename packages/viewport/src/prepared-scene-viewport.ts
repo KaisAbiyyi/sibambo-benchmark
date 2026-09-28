@@ -161,9 +161,9 @@ export class PreparedSceneViewport {
 
 		for (const asset of input.appearance?.assets ?? []) this.assetResolver.registerAsset(asset.path, asset.bytes);
 		this.buildMeshes();
-		this.fit();
 		const selectedScene = input.scenes?.find((scene) => scene.id === input.activeSceneId) ?? input.scenes?.find((scene) => scene.isActiveAtExport);
 		if (selectedScene) this.setScene(selectedScene);
+		this.fit();
 	}
 
 	static async mount(host: HTMLElement, input: PreparedSceneViewportInput, search = window.location.search): Promise<PreparedSceneViewport> {
@@ -235,10 +235,28 @@ export class PreparedSceneViewport {
 
 	fit() {
 		let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-		for (const group of this.input.scene.groups) {
-			const world = group.worldBounds;
-			minX = Math.min(minX, world.min[0]); minY = Math.min(minY, world.min[1]); minZ = Math.min(minZ, world.min[2]);
-			maxX = Math.max(maxX, world.max[0]); maxY = Math.max(maxY, world.max[1]); maxZ = Math.max(maxZ, world.max[2]);
+		this.scene3d.updateMatrixWorld(true);
+		const instanceMatrix = new Matrix4();
+		const worldMatrix = new Matrix4();
+		const point = new Vector3();
+		for (const record of this.meshRecords) {
+			if (!record.mesh.visible || record.visibleOccurrenceIndices.size === 0) continue;
+			if (!record.mesh.geometry.boundingBox) record.mesh.geometry.computeBoundingBox();
+			const bounds = record.mesh.geometry.boundingBox;
+			if (!bounds) continue;
+			for (const occurrenceIndex of record.visibleOccurrenceIndices) {
+				record.mesh.getMatrixAt(occurrenceIndex, instanceMatrix);
+				worldMatrix.multiplyMatrices(record.mesh.matrixWorld, instanceMatrix);
+				for (const x of [bounds.min.x, bounds.max.x]) {
+					for (const y of [bounds.min.y, bounds.max.y]) {
+						for (const z of [bounds.min.z, bounds.max.z]) {
+							point.set(x, y, z).applyMatrix4(worldMatrix);
+							minX = Math.min(minX, point.x); minY = Math.min(minY, point.y); minZ = Math.min(minZ, point.z);
+							maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y); maxZ = Math.max(maxZ, point.z);
+						}
+					}
+				}
+			}
 		}
 		if (![minX, minY, minZ, maxX, maxY, maxZ].every(Number.isFinite)) { minX = minY = minZ = -1; maxX = maxY = maxZ = 1; }
 		this.fittedBounds = { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };

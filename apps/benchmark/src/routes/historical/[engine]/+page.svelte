@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { beforeNavigate, goto } from '$app/navigation';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import type { BenchmarkRun, RendererEvidence } from '$lib/research/types';
@@ -43,6 +43,15 @@
 	let loadStartedAt = 0;
 	let buildStartedAt = 0;
 	let heapBefore: number | null = null;
+	let evidenceExpanded = $state(true);
+
+	onMount(() => {
+		const phoneLayout = window.matchMedia('(max-width: 700px)');
+		const syncEvidenceSheet = () => evidenceExpanded = !phoneLayout.matches;
+		syncEvidenceSheet();
+		phoneLayout.addEventListener('change', syncEvidenceSheet);
+		return () => phoneLayout.removeEventListener('change', syncEvidenceSheet);
+	});
 
 	beforeNavigate(({ cancel }) => {
 		if (!saved && (sourceFile || sidecarFile || result || run) && !window.confirm('Leave Historical capture? The staged files and unsaved observation will be cleared from this page.')) cancel();
@@ -104,6 +113,15 @@
 		pendingViewportMount = mount;
 		try { return await mount; }
 		finally { if (pendingViewportMount === mount) pendingViewportMount = null; }
+	}
+	async function waitForViewportLayout(request: number) {
+		for (let frame = 0; frame < 5; frame += 1) {
+			if (request !== generation) return false;
+			const bounds = viewportHost?.getBoundingClientRect();
+			if (bounds && bounds.width > 0 && bounds.height > 0) return true;
+			await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+		}
+		return false;
 	}
 	async function matchSidecarToCurrentRun() {
 		if (!engine || !run || !result || !sourceFile || !sidecarFile || busy) return;
@@ -206,6 +224,7 @@
 			notice = matchedProvenance ? 'Source record matched. This does not authenticate the producer or certify model output.' : `Loaded as file-only · producer not recorded.${evidenceIssue ? ` Provenance was not matched: ${evidenceIssue}` : ''}`;
 			await tick();
 			if (request !== generation || !viewportHost) return;
+			if (!(await waitForViewportLayout(request))) throw new Error('The loaded workspace does not have a measurable model viewport yet.');
 			buildStartedAt = performance.now();
 			const nextViewport = await mountViewport(request, { scene: imported.preparedRuntimeScene, appearance: imported.appearance }, previousState);
 			if (!nextViewport) return;
@@ -256,10 +275,11 @@
 
 <svelte:head><title>{engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark'}</title><meta name="description" content="Capture local historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
 
-<main data-app="benchmark-historical">
+<main data-app="benchmark-historical" class:loaded-model={Boolean(result && run)}>
 	<BenchmarkHeader current="historical" historicalEngine={engine ?? 'e1'} />
+	<div class="historical-content">
 	<section class="toolbar">
-		<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
+		{#if !result}<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>{/if}
 		<label class="visually-hidden">Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
 		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
@@ -270,6 +290,7 @@
 				<summary>More controls</summary>
 				<div class="toolbar-more-content">
 					<span class="divider"></span>
+					<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
 					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
 					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Add provenance JSON (optional)</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
 					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
@@ -284,8 +305,8 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if !engine}<p class="error" role="alert">Choose a registered historical engine route (E1, E2, or E3).</p>
 	{:else if result && run}
-		<section class="run-bar"><strong>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</strong><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only · producer not recorded' : 'Provenance matched · operator-attested'}</span><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span><span>{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'}</span><span>{saved ? 'Saved locally' : 'Not saved'}</span><a href="/">Open the dataset →</a></section>
-		<div class="workspace"><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch controls: one finger rotates · two fingers pan and zoom.</p></div><aside><h1>{engineNames[engine]} rendering observation</h1><p>The selected {engine.toUpperCase()} artifact is checked and parsed by this app's worker. A matching optional source record adds provenance details. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha ?? 'Not recorded · file-only'}</dd><dt>App build</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></aside></div>
+		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Open the dataset" href="/">Open the dataset →</a></section>
+		<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · {engine.toUpperCase()} · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>{engineNames[engine]} rendering observation</h1><p>The selected {engine.toUpperCase()} artifact is checked and parsed by this app's worker. A matching optional source record adds provenance details. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha ?? 'Not recorded · file-only'}</dd><dt>App commit</dt><dd>{build.commit}</dd><dt>App fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></details></aside></div>
 	{:else}
 		<div class="empty-workspace">
 			<section class="empty viewport" aria-labelledby="historical-empty-title">
@@ -309,4 +330,5 @@
 			</aside>
 		</div>
 	{/if}
+	</div>
 </main>
