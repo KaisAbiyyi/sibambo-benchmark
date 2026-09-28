@@ -93,6 +93,49 @@ test('unsaved mobile E4 capture is preserved when route navigation is cancelled'
 	await expect(page).toHaveURL('/');
 });
 
+test('loaded Benchmark viewport responds to touch orbit, pan, pinch, and page scroll outside the canvas', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await loadTinyE4(page, 'mobile-touch-gestures');
+	const canvas = page.locator('.viewport canvas');
+	await expect(canvas).toBeVisible();
+	await expect.poll(() => canvas.evaluate((element) => getComputedStyle(element).touchAction)).toBe('none');
+	const touch = await page.context().newCDPSession(page);
+	const bounds = await canvas.boundingBox();
+	expect(bounds).not.toBeNull();
+	const imageHash = async () => createHash('sha256').update(await canvas.screenshot()).digest('hex');
+	const orbitBefore = await imageHash();
+	const centerX = bounds!.x + bounds!.width * 0.5;
+	const centerY = bounds!.y + bounds!.height * 0.5;
+	const orbitStart = { x: bounds!.x + bounds!.width * 0.7, y: centerY, id: 0 };
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [orbitStart] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...orbitStart, x: orbitStart.x + 48, y: orbitStart.y - 20 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect.poll(imageHash).not.toBe(orbitBefore);
+	const panBefore = await imageHash();
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centerX - 28, y: centerY, id: 0 }, { x: centerX + 28, y: centerY, id: 1 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: centerX - 4, y: centerY + 16, id: 0 }, { x: centerX + 52, y: centerY + 16, id: 1 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect.poll(imageHash).not.toBe(panBefore);
+	const pinchBefore = await imageHash();
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centerX - 30, y: centerY, id: 0 }, { x: centerX + 30, y: centerY, id: 1 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: centerX - 55, y: centerY, id: 0 }, { x: centerX + 55, y: centerY, id: 1 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect.poll(imageHash).not.toBe(pinchBefore);
+
+	await page.evaluate(() => window.scrollTo(0, 0));
+	const runBar = await page.locator('.run-bar').boundingBox();
+	expect(runBar).not.toBeNull();
+	const scrollBefore = await page.evaluate(() => window.scrollY);
+	const viewportWidth = await page.evaluate(() => window.innerWidth);
+	const scrollX = viewportWidth - 12;
+	const scrollY = runBar!.y + Math.min(20, runBar!.height / 2);
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: scrollX, y: scrollY, id: 0 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: scrollX, y: scrollY - 80, id: 0 }] });
+	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBefore);
+	await touch.detach();
+});
+
 async function downloadObservation(page: Page) {
 	const pending = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Download JSON' }).click();
