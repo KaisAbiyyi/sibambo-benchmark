@@ -25,14 +25,17 @@ test('mobile Benchmark navigation, dataset shortcuts, and import controls stay r
 			expect(overflow).toBeLessThanOrEqual(1);
 
 			if (route !== '/') {
-				const labels = route === '/capture'
-					? ['Choose BOMC 1.2 file', 'Choose provenance sidecar']
-					: ['Choose artifact', 'Choose provenance sidecar'];
-				for (const label of labels) {
+				for (const label of ['Choose model file']) {
 					const button = page.getByRole('button', { name: label });
 					const box = await button.boundingBox();
 					expect(box?.height).toBeGreaterThanOrEqual(44);
 				}
+				const sourceDetails = page.locator('.optional-source-record');
+				const sourceSummary = sourceDetails.locator(':scope > summary');
+				const sourceSummaryBox = await sourceSummary.boundingBox();
+				expect(sourceSummaryBox?.height).toBeGreaterThanOrEqual(44);
+				await sourceSummary.click();
+				await expect(sourceDetails.getByRole('button', { name: 'Choose provenance JSON' })).toBeVisible();
 			}
 		}
 	}

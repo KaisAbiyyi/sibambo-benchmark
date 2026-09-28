@@ -7,7 +7,7 @@ Benchmark is the model-import and research-record workspace. It offers E1–E3 h
 ## Routes and workflow
 
 - **/** opens the run dataset, comparisons, and evaluations.
-- **/capture** admits a BOMC 1.2 artifact with its provenance sidecar, imports it in a worker, and records an observation after the viewport reports a frame and texture settlement.
+- **/capture** opens one BOMC 1.2 artifact, with an optional provenance JSON, imports it in a worker, and records an observation after the viewport reports a frame and texture settlement.
 - **/historical/e1**, **/historical/e2**, and **/historical/e3** import their registered historical formats through Benchmark-owned adapters.
 - **GET /__build.json** reports the app build identity.
 - **GET /api/research/catalog** lists available registered captures; **engine=e1|e2|e3|e4** can filter the list.
@@ -37,7 +37,7 @@ The published catalog is intentionally empty, and this repository contains no SK
 
 Runs and evaluations are saved in browser local storage under a key scoped to this app and site origin. Dataset JSON import and export are capped at 16 MiB; local persistence is capped at 8 MiB of serialized data, and browser storage may impose a lower quota. Export JSON for backup or transfer; CSV exports are available for run metrics and evaluations. Records may contain model names, source and artifact hashes, browser details, screenshots, evaluator identifiers, and notes. Review an export before sharing it. Browser storage is not a hosted database or a backup service.
 
-Selected artifacts are capped at 256 MiB. The E4 importer applies bounded section, count, geometry, and work checks; those caps remain provisional pending cross-model corpus validation. Selected provenance JSON uses a byte-bounded reader. CleanPKG enforces entry and expansion limits while streaming decompression and fails fast when emitted output crosses a bound. These controls do not authenticate files or guarantee that arbitrary input is safe to parse.
+Selected artifacts are capped at 256 MiB. File-only imports report `file-only · producer not recorded`; a sidecar upgrades that label only after policy, byte-count, and SHA-256 checks pass. A failed optional sidecar does not discard a valid loaded artifact. Portable dataset JSON and run-metrics CSV carry an explicit evidence-level label; legacy runs keep their existing schema and derive the label from whether provenance is present. The E4 importer applies bounded section, count, geometry, and work checks; those caps remain provisional pending cross-model corpus validation. Selected provenance JSON uses a byte-bounded reader. CleanPKG enforces entry and expansion limits while streaming decompression and fails fast when emitted output crosses a bound. These controls do not authenticate files or guarantee that arbitrary input is safe to parse.
 
 ## Vercel project configuration
 
