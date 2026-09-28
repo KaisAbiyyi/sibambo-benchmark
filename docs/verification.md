@@ -4,25 +4,29 @@
 
 **Application:** Sibambo Benchmark
 
-**Status:** Local installation and production build passed. Unit, browser, and Vercel-hosted build gates remain unverified for this standalone snapshot.
+**Status:** Local installation, check, unit tests, browser tests, and production build passed for this standalone snapshot. One corpus-dependent browser test was skipped. The Vercel-hosted build remains unverified.
 
 ## Checks run
 
 | Check | Result | Notes |
 | --- | --- | --- |
-| `bun install --frozen-lockfile` | **PASS** | Bun 1.3.10; passed from repository root and `apps/benchmark`, resolving the committed root workspace and lockfile. |
-| `bun run build` | **PASS** | Built locally with the Node adapter. Vite reported client chunks larger than 500 kB; this is an advisory and the build completed. |
-| `bun run check` | **Not run** | Available at the repository root; no standalone check result is claimed. |
-| `bun run test` | **Not run** | Unit and Playwright suites are present but were not rerun in this standalone repository. |
+| `bun install --frozen-lockfile` | **PASS** | Reran from the repository root on 2026-09-28 with Bun 1.3.10; no lockfile changes. |
+| `bun run check` | **PASS** | Reran from the repository root on 2026-09-28; `svelte-check` reported 0 errors and 0 warnings. |
+| `bun x tsc --project packages/tsconfig.json` | **PASS** | Shared packages typechecked without diagnostics. |
+| `bun run test` | **PASS** | 33 unit tests and 15 Playwright tests passed; 1 capture-dependent Playwright case was skipped because no local E4 capture corpus is configured. |
+| `bun test tooling/research` | **PASS** | 6 build-identity and data-root tests passed, including a regression that changing either shared TypeScript config changes its compilation fingerprint. |
+| `bun run build` | **PASS** | Reran from the repository root on 2026-09-28; Vite completed client and server builds with the Node adapter. Vite reported client chunks larger than 500 kB; this is an advisory. |
 | Vercel adapter build/deployment | **Not verified** | No Vercel project or hosted deployment is established by this snapshot. A Windows-hosted attempt to force the Vercel adapter passed Vite compilation but failed at adapter packaging while creating a dependency symlink (`EPERM`); complete the build in Vercel's builder. |
 
 The build identity is available from **GET `/__build.json`**. It describes the commit used by the running build; a successful local Node-adapter build does not verify Vercel packaging or deployment behavior.
+
+The combined F4 app suite across Benchmark, Rooms, and Editor reported **146 unit tests and 32 browser tests passing**. Its synthetic replacement regressions cover the tested rejected-candidate and viewport rollback paths; they do not establish real exporter behavior, cross-model parity, or deployment status.
 
 ## Release boundaries
 
 - The registered capture catalog is intentionally empty, and no SKP model or BOMC capture files are included. A deployment therefore has no registered artifacts to serve until files and matching catalog entries are provisioned.
 - Run records and evaluations live in the current browser's local storage. A new site origin has separate browser storage; no hosted database, synchronization, or backup is provided.
-- Treat model artifacts as untrusted. The admission policy does not make arbitrary input safe to parse; import budgets and resource behavior have not been exhaustively tested here.
+- Treat model artifacts as untrusted. Parser and import budgets are defensive controls, not authentication or a guarantee that arbitrary input is safe to parse; their behavior has not been exhaustively tested against the full corpus.
 - E4 remains **`candidate_pending_cross_model_validation`**. Local build success does not establish exporter parity, cross-viewer fidelity, representative-corpus performance, or certification.
 - Earlier monorepo test results are not promoted to tests of this standalone checkout.
 

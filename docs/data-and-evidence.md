@@ -8,7 +8,11 @@ E1 accepts tiered JSON with Visual, Standard, or Full profiles. E2 accepts canon
 
 For each selected artifact, the app requires a provenance sidecar and checks its declared engine, format, profile, producer identity, file size, and SHA-256. It also checks the format signature or BOMC header. See the [E4 admission path](../apps/benchmark/src/lib/research/e4-admission.ts) and [historical admission path](../apps/benchmark/src/lib/research/historical-admission.ts).
 
-The size limit is 256 MiB for an artifact. Parsing budgets for decompression, geometry expansion, texture work, and parser resource use are not a complete boundary across the supported formats. Use files from trusted sources until parsing budgets are in place. A checksum, sidecar, format check, or worker does not make arbitrary input safe to parse.
+## Input resource limits
+
+Selected model artifacts are capped at 256 MiB. The E4 importer also applies bounded section decoding and count, geometry, and work checks. These parser caps are provisional pending cross-model corpus validation. Selected provenance JSON is read through a byte-bounded helper before parsing. CleanPKG applies entry-count and per-entry and aggregate expansion limits while decompressing: it counts actual emitted bytes and stops the stream with a fail-fast error when a bound is crossed. These format-specific controls do not establish that arbitrary input is safe to process.
+
+These imports run in the user's browser. A worker can be cancelled, but cancellation does not replace parser bounds or make every malformed input safe to process. Provenance and format checks do not authenticate the producer or guarantee safe parsing.
 
 Research provenance is operator-attested metadata. It is not a cryptographic producer signature or an independent proof that a producer created the bytes. An accepted sidecar and artifact hash do not establish model fidelity or certification.
 
@@ -16,9 +20,9 @@ Research provenance is operator-attested metadata. It is not a cryptographic pro
 
 Runs and evaluations are stored in browser local storage under **sibambo-research-dataset-v1**, scoped to the current browser profile and site origin. There is no hosted database, account sync, or server-side dataset write endpoint. Browser storage may be cleared and does not move across devices or origins.
 
-Export JSON to preserve or move a dataset. Run metrics and evaluations can be exported as CSV. A dataset can include file names, model identifiers, artifact and source hashes, provenance, consumer build identity, browser and device environment, measurements, screenshots, evaluator identifiers, reference notes, and evaluation notes. Review an export before sharing it.
+Export JSON to preserve or move a dataset. Dataset JSON import and export are capped at 16 MiB. Browser persistence is capped at 8 MiB of serialized dataset data; the browser may impose a lower storage quota, and save errors are reported. Run metrics and evaluations can be exported as CSV. A dataset can include file names, model identifiers, artifact and source hashes, provenance, consumer build identity, browser and device environment, measurements, screenshots, evaluator identifiers, reference notes, and evaluation notes. Review an export before sharing it.
 
-The server catalog is a static JSON manifest. The publication copy of [research-catalog.json](../apps/benchmark/src/lib/server/research-catalog.json) is empty, and no SKP or BOMC capture binaries are included. Therefore **GET /api/research/catalog** returns an empty array in local publication builds and Vercel previews. A non-empty deployment needs each catalog entry’s file provisioned at the configured filesystem root; the catalog endpoint omits missing or size-mismatched files and the artifact endpoint checks bytes and SHA-256 before responding. Filesystem overrides do not provide durable hosted storage.
+The server catalog is a static JSON manifest. The publication copy of [research-catalog.json](../apps/benchmark/src/lib/server/research-catalog.json) is empty, and no SKP or BOMC capture binaries are included. A deployment configured to use this publication manifest returns an empty array from **GET /api/research/catalog**. A non-empty deployment needs each catalog entry’s file provisioned at the configured filesystem root; the catalog endpoint omits missing or size-mismatched files and the artifact endpoint checks bytes and SHA-256 before responding. Filesystem overrides do not provide durable hosted storage. A standalone hosted build or deployment is not verified by this snapshot.
 
 ## Timing definitions
 
@@ -49,6 +53,6 @@ Compare runs only when model and artifact identity, profile, camera, viewport, b
 
 Visual evaluations use seven descriptive criteria on a 1–5 scale, where higher is better; N/A means a criterion could not be judged. Evaluations join to a saved ready run and remain human ratings. The app does not calculate a validated universal fidelity score.
 
-E4 remains **candidate_pending_cross_model_validation**. Cross-model validation, historical-viewer parity, producer authenticity beyond recorded attestation, representative ground-truth comparison, and certification remain unproven. A preview deployment or a successful capture does not close those evidence gaps.
+E4 remains **candidate_pending_cross_model_validation**. Cross-model validation, historical-viewer parity, producer authenticity beyond recorded attestation, representative ground-truth comparison, and certification remain unproven. A configured deployment or successful capture does not close those evidence gaps.
 
 For route and storage behavior, see [Architecture](architecture.md).

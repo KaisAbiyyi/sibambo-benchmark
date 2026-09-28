@@ -4,12 +4,17 @@
 	import { loadE4InWorker } from '$lib/research/e4-worker-client';
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
+	import { readBoundedJsonText } from '@sibambo/provenance';
 	import type { BenchmarkRun, RendererEvidence, ResearchProvenance } from '$lib/research/types';
 	import { PreparedSceneViewport, type ViewMode, type ViewportPick } from '@sibambo/viewport';
 	import type { AdaptedBomcResult } from '@sibambo/e4-import';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	type RegisteredCaptureOption = { id: string; label: string; provenance: ResearchProvenance; url: string };
+	type LoadedCaptureState = {
+		result: AdaptedBomcResult | null; run: BenchmarkRun | null; provenance: ResearchProvenance | null;
+		artifactSha256: string; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; picked: ViewportPick | null;
+	};
 	let sourceFile = $state<File | null>(null);
 	let sidecarFile = $state<File | null>(null);
 	let registeredCaptures = $state<RegisteredCaptureOption[]>([]);
@@ -36,6 +41,7 @@
 	let stagingGeneration = 0;
 	let generation = 0;
 	let pendingViewportMount: Promise<PreparedSceneViewport | null> | null = null;
+	let loadSnapshot: LoadedCaptureState | null = null;
 	let loadStartedAt = 0;
 	let buildStartedAt = 0;
 
@@ -67,6 +73,14 @@
 		viewport?.dispose(); viewport = null;
 		result = null; run = null; provenance = null; artifactSha256 = '';
 		ready = false; saved = false; picked = null;
+	}
+	function snapshotLoadedState(): LoadedCaptureState {
+		return { result, run, provenance, artifactSha256, viewport, ready, saved, picked };
+	}
+	function restoreLoadedState(snapshot: LoadedCaptureState) {
+		if (viewport && viewport !== snapshot.viewport) viewport.dispose();
+		result = snapshot.result; run = snapshot.run; provenance = snapshot.provenance; artifactSha256 = snapshot.artifactSha256;
+		viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved; picked = snapshot.picked;
 	}
 	async function mountViewport(request: number, input: Parameters<typeof PreparedSceneViewport.mount>[1]) {
 		const previousMount = pendingViewportMount;
@@ -118,12 +132,12 @@
 		const request = ++generation;
 		controller?.abort();
 		controller = new AbortController();
-		busy = true; loadStatus = 'Checking provenance and artifact hash…'; ready = false; saved = false; error = ''; notice = ''; picked = null;
-		clearLoadedState();
+		loadSnapshot = snapshotLoadedState();
+		busy = true; loadStatus = 'Checking provenance and artifact hash…'; error = ''; notice = '';
 		loadStartedAt = performance.now();
 		const heapBefore = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ?? null;
 		try {
-			const manifest = JSON.parse(await sidecar.text()) as unknown;
+			const manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown;
 			const admitted = await admitE4File(file, manifest);
 			if (request !== generation) return;
 			const workerStarted = performance.now();
@@ -182,6 +196,7 @@
 				},
 				renderer: null, warnings: [], error: null, screenshot: null
 			};
+			ready = false; saved = false; picked = null;
 			await tick();
 			if (request !== generation || !viewportHost) return;
 			const activeScene = imported.scenes.find((scene) => scene.id === imported.activeSceneId) ?? imported.scenes[0];
@@ -214,11 +229,17 @@
 				} };
 				ready = renderer.ready;
 			});
+			const previousViewport = loadSnapshot?.viewport;
 			viewport = nextViewport;
+			if (previousViewport && previousViewport !== nextViewport) previousViewport.dispose();
+			loadSnapshot = null;
 		} catch (cause) {
-			if (request === generation && !(cause instanceof DOMException && cause.name === 'AbortError')) error = cause instanceof Error ? cause.message : 'The E4 model could not be opened.';
+			if (request === generation && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+				if (loadSnapshot) restoreLoadedState(loadSnapshot);
+				error = cause instanceof Error ? cause.message : 'The E4 model could not be opened.';
+			}
 		} finally {
-			if (request === generation) busy = false;
+			if (request === generation) { busy = false; loadSnapshot = null; }
 		}
 	}
 
@@ -241,7 +262,11 @@
 		const url = URL.createObjectURL(blob); const link = document.createElement('a');
 		link.href = url; link.download = `${run.id}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
-	function cancelLoad() { generation += 1; controller?.abort(); controller = null; busy = false; clearLoadedState(); loadStatus = 'Model load cancelled.'; notice = ''; error = 'Model load cancelled.'; }
+	function cancelLoad() {
+		generation += 1; controller?.abort(); controller = null; busy = false;
+		if (loadSnapshot) restoreLoadedState(loadSnapshot); else clearLoadedState();
+		loadSnapshot = null; loadStatus = 'Model load cancelled.'; notice = ''; error = 'Model load cancelled.';
+	}
 	function unload() { cancelLoad(); }
 	function estimateTypedArrayBytes(scene: AdaptedBomcResult['preparedRuntimeScene']) {
 		let bytes = 0;

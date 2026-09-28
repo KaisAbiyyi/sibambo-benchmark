@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import type { EngineId, EngineFormat } from '@sibambo/contracts';
-import { bytesFor } from '../../../tests/research-fixtures';
+import { bytesFor } from '../unit/helpers/research-fixtures';
 import { delayViewportMount, releaseViewportAdapter, viewportAdapterRequestCount, waitForViewportMount } from './helpers/delayed-viewport-mount';
 
 const historical: Record<'e1' | 'e2' | 'e3', { format: EngineFormat; profile: string; producerCommit: string; fileName: string }> = {
@@ -12,7 +12,10 @@ const historical: Record<'e1' | 'e2' | 'e3', { format: EngineFormat; profile: st
 };
 
 type ExportedHistoricalRun = {
+	id: string;
+	loadAttemptId?: string;
 	screenshot: string | null;
+	renderer: { camera: unknown } | null;
 	measurements: Record<string, number | string | boolean | null>;
 	diagnostics: { instrumentManifest?: Record<string, unknown> };
 };
@@ -72,6 +75,153 @@ for (const engine of ['e1', 'e2', 'e3'] as const) {
 		}
 	});
 }
+
+test('historical import keeps its loaded model when the provenance sidecar exceeds its JSON budget', async ({ page }) => {
+	const engine = 'e1';
+	const config = historical[engine];
+	const bytes = Buffer.from(bytesFor(engine));
+	const modelId = 'historical-preserved-after-sidecar-failure';
+	const provenance = {
+		schema: 'sibambo-research-provenance-v1', engine: engine as EngineId,
+		artifact: { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength, format: config.format, profile: config.profile },
+		producer: { label: 'Synthetic sidecar-boundary fixture', commitSha: config.producerCommit },
+		model: { id: modelId },
+		capture: { id: `${modelId}-capture`, exportedAt: '2026-09-26T00:00:00Z', evidence: 'Generated structural fixture. It is not an exporter capture.', method: 'operator-attested' }
+	};
+	await page.goto(`/historical/${engine}`);
+	await page.getByLabel('Artifact').setInputFiles({ name: config.fileName, mimeType: 'application/octet-stream', buffer: bytes });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${engine}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId, { timeout: 30000 });
+
+	await page.getByLabel('Artifact').setInputFiles({ name: 'replacement.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'oversized.provenance.json', mimeType: 'application/json', buffer: Buffer.alloc(4 * 1024 * 1024 + 1, 0x20) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('4 MiB');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
+});
+
+test('historical rollback re-arms readiness for a prior viewport whose first frame was pending', async ({ page }) => {
+	const engine = 'e1';
+	const config = historical[engine];
+	const bytes = Buffer.from(bytesFor(engine));
+	const modelId = 'historical-ready-rollback';
+	const provenance = {
+		schema: 'sibambo-research-provenance-v1', engine: engine as EngineId,
+		artifact: { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength, format: config.format, profile: config.profile },
+		producer: { label: 'Synthetic readiness rollback fixture', commitSha: config.producerCommit },
+		model: { id: modelId },
+		capture: { id: `${modelId}-capture`, exportedAt: '2026-09-28T00:00:00Z', evidence: 'Generated structural fixture; not an exporter capture.', method: 'operator-attested' }
+	};
+	await page.addInitScript(() => {
+		const testWindow = window as Window & { __releaseHistoricalTexture?: () => void; __pendingHistoricalTextures?: number };
+		const path = 'test/slow-texture.png';
+		const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5+KkAAAAAASUVORK5CYII='), (char) => char.charCodeAt(0));
+		const nativeSrc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+		const pendingImages = new Map<HTMLImageElement, string>();
+		Object.defineProperty(HTMLImageElement.prototype, 'src', {
+			configurable: true,
+			get() { return nativeSrc?.get?.call(this); },
+			set(value: string) {
+				if (value.startsWith('blob:')) { pendingImages.set(this, value); testWindow.__pendingHistoricalTextures = pendingImages.size; }
+				else nativeSrc?.set?.call(this, value);
+			}
+		});
+		testWindow.__releaseHistoricalTexture = () => {
+			for (const [image, url] of pendingImages) nativeSrc?.set?.call(image, url);
+			pendingImages.clear();
+			testWindow.__pendingHistoricalTextures = 0;
+		};
+		const NativeWorker = window.Worker;
+		class TextureWorker extends NativeWorker {
+			constructor(scriptURL: string | URL, options?: WorkerOptions) {
+				super(scriptURL, options);
+				let handler: ((event: MessageEvent) => void) | null = null;
+				Object.defineProperty(this, 'onmessage', { configurable: true, get: () => handler, set: (value) => { handler = value; } });
+				this.addEventListener('message', (event) => {
+					const reply = (event as MessageEvent).data;
+					if (reply?.type === 'complete' && reply.result?.preparedRuntimeScene?.groups?.length) {
+						reply.result.appearance.assets = [...(reply.result.appearance.assets ?? []), { path, bytes: png }];
+						reply.result.preparedRuntimeScene.groups[0].textureAsset = path;
+					}
+					handler?.call(this, event as MessageEvent);
+				});
+			}
+		}
+		Object.defineProperty(window, 'Worker', { configurable: true, writable: true, value: TextureWorker });
+	});
+
+	await page.goto(`/historical/${engine}?renderer=webgl2`);
+	await page.getByLabel('Artifact').setInputFiles({ name: config.fileName, mimeType: 'application/octet-stream', buffer: bytes });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${engine}.provenance.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId, { timeout: 30000 });
+	await expect(page.locator('.run-bar')).toContainText('Preparing viewport');
+	await expect(page.locator('.viewport canvas')).toHaveCount(1);
+	await expect.poll(() => page.evaluate(() => (window as Window & { __pendingHistoricalTextures?: number }).__pendingHistoricalTextures ?? 0)).toBeGreaterThan(0);
+
+	await page.getByLabel('Artifact').setInputFiles({ name: 'invalid-replacement.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'oversized-replacement.json', mimeType: 'application/json', buffer: Buffer.alloc(4 * 1024 * 1024 + 1, 0x20) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('4 MiB');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
+	await expect(page.locator('.run-bar')).toContainText('Preparing viewport');
+	await page.evaluate(() => (window as Window & { __releaseHistoricalTexture?: () => void }).__releaseHistoricalTexture?.());
+	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
+});
+
+test('historical direct and repeated exports retain camera observations when browser storage fails', async ({ page }) => {
+	const engine = 'e1';
+	const config = historical[engine];
+	const bytes = Buffer.from(bytesFor(engine));
+	const modelId = 'historical-observation-fallback-test';
+	const provenance = {
+		schema: 'sibambo-research-provenance-v1', engine: engine as EngineId,
+		artifact: { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength, format: config.format, profile: config.profile },
+		producer: { label: 'Synthetic historical observation fixture', commitSha: config.producerCommit },
+		model: { id: modelId },
+		capture: { id: `${modelId}-capture`, exportedAt: '2026-09-28T00:00:00Z', evidence: 'Generated structural fixture; not an exporter capture.', method: 'operator-attested' }
+	};
+
+	await page.goto(`/historical/${engine}`);
+	await page.getByLabel('Artifact').setInputFiles({ name: config.fileName, mimeType: 'application/octet-stream', buffer: bytes });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${engine}.provenance.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.locator('.run-bar')).toContainText(modelId, { timeout: 30000 });
+	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
+
+	// Download before Capture must create a screenshot-backed observation with the live camera.
+	const direct = await downloadObservation(page);
+	expect(direct.id).toBeTruthy();
+	expect(direct.loadAttemptId).toBeTruthy();
+	expect(direct.id).not.toBe(direct.loadAttemptId);
+	expect(direct.screenshot).toMatch(/^data:image\/png;base64,/);
+	expect(direct.renderer?.camera).toBeTruthy();
+
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => { throw new DOMException('storage quota blocked by test', 'QuotaExceededError'); };
+	});
+	await page.getByRole('button', { name: 'Top', exact: true }).click();
+	await page.getByRole('button', { name: 'Capture and save' }).click();
+	await expect(page.getByRole('alert')).toContainText('browser storage could not save');
+	const top = await downloadObservation(page);
+	expect(top.id).not.toBe(direct.id);
+	expect(top.loadAttemptId).toBe(direct.loadAttemptId);
+	expect(top.screenshot).toMatch(/^data:image\/png;base64,/);
+	expect(top.renderer?.camera).toBeTruthy();
+	expect(top.renderer?.camera).not.toEqual(direct.renderer?.camera);
+
+	await page.getByRole('button', { name: 'Front', exact: true }).click();
+	await page.getByRole('button', { name: 'Capture and save' }).click();
+	await expect(page.getByRole('alert')).toContainText('browser storage could not save');
+	const front = await downloadObservation(page);
+	expect(front.id).not.toBe(top.id);
+	expect(front.loadAttemptId).toBe(direct.loadAttemptId);
+	expect(front.screenshot).toMatch(/^data:image\/png;base64,/);
+	expect(front.renderer?.camera).toBeTruthy();
+	expect(front.renderer?.camera).not.toEqual(top.renderer?.camera);
+	expect(new Set([direct.id, top.id, front.id]).size).toBe(3);
+});
 
 test('cancelling delayed historical viewport initialization clears the result and permits another load', async ({ page }) => {
 	await delayViewportMount(page);

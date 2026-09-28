@@ -8,6 +8,9 @@ const formats = new Set(['tiered-json', 'canonical-v3', 'cleanpkg', 'bomc-1.2'])
 const statuses = new Set(['loading', 'ready', 'failed', 'cancelled']);
 const formatByEngine: Record<string, string> = { e1: 'tiered-json', e2: 'canonical-v3', e3: 'cleanpkg', e4: 'bomc-1.2' };
 const criteria = VISUAL_CRITERIA.map((criterion) => criterion.id);
+export const MAX_RESEARCH_DATASET_JSON_BYTES = 16 * 1024 * 1024;
+// Portable files may exceed the local browser-persistence budget, which is checked separately.
+const MAX_RESEARCH_DATASET_STORAGE_BYTES = 8 * 1024 * 1024;
 
 export class ResearchDatasetError extends Error {
 	constructor(message: string, options?: ErrorOptions) {
@@ -159,8 +162,12 @@ function emptyDataset(): ResearchDataset {
 
 function writeDataset(dataset: ResearchDataset): ResearchDataset {
 	validateDataset(dataset);
+	const serialized = JSON.stringify(dataset);
+	if (utf8ByteLength(serialized) > MAX_RESEARCH_DATASET_STORAGE_BYTES) {
+		throw new ResearchDatasetError('The local research dataset exceeds the 8 MiB browser-storage limit. Export a copy and remove older runs before adding more evidence.');
+	}
 	try {
-		storage().setItem(STORAGE_KEY, JSON.stringify(dataset));
+		storage().setItem(STORAGE_KEY, serialized);
 	} catch (cause) {
 		throw new ResearchDatasetError('Could not save the research dataset in this browser. Check available storage and try again.', { cause });
 	}
@@ -173,6 +180,7 @@ export function loadDataset(): ResearchDataset {
 	catch (cause) { throw new ResearchDatasetError('Could not read the research dataset from this browser.', { cause }); }
 	if (!raw) return emptyDataset();
 	try {
+		if (utf8ByteLength(raw) > MAX_RESEARCH_DATASET_STORAGE_BYTES) throw new ResearchDatasetError('The saved research dataset exceeds the 8 MiB browser-storage limit.');
 		const parsed: unknown = JSON.parse(raw);
 		validateDataset(parsed);
 		return parsed;
@@ -206,7 +214,9 @@ export function saveEvaluation(evaluation: VisualEvaluation): ResearchDataset {
 
 export function exportDatasetJson(dataset: ResearchDataset): string {
 	validateDataset(dataset);
-	return JSON.stringify(dataset, null, 2);
+	const serialized = JSON.stringify(dataset, null, 2);
+	if (utf8ByteLength(serialized) > MAX_RESEARCH_DATASET_JSON_BYTES) throw new ResearchDatasetError('The exported research dataset exceeds the 16 MiB portable-file limit. Remove older runs before exporting.');
+	return serialized;
 }
 
 function csvCell(value: unknown): string {
@@ -251,6 +261,7 @@ export function exportEvaluationsCsv(dataset: ResearchDataset): string {
 }
 
 export function importDataset(input: string): ResearchDataset {
+	if (utf8ByteLength(input) > MAX_RESEARCH_DATASET_JSON_BYTES) throw new ResearchDatasetError('The research dataset exceeds the 16 MiB import limit.');
 	let parsed: unknown;
 	try { parsed = JSON.parse(input); }
 	catch (cause) { throw new ResearchDatasetError('Import is not valid JSON.', { cause }); }
@@ -271,4 +282,16 @@ export function importDataset(input: string): ResearchDataset {
 	}
 	validateDataset(merged);
 	return writeDataset(merged);
+}
+
+function utf8ByteLength(value: string) {
+	let bytes = 0;
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 0x7f) bytes += 1;
+		else if (code <= 0x7ff) bytes += 2;
+		else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) { bytes += 4; index += 1; }
+		else bytes += 3;
+	}
+	return bytes;
 }

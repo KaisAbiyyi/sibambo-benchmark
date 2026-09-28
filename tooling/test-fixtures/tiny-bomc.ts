@@ -1,6 +1,6 @@
 import { deflateSync } from 'node:zlib';
-import { BOMC_SECTION } from '@sibambo/e4-import';
-import { crc32 } from '@sibambo/e4-import/container';
+import { BOMC_SECTION } from '../../packages/e4-import/src/index';
+import { crc32 } from '../../packages/e4-import/src/container';
 
 type SectionInput = { type: number; bytes: Uint8Array; count: number; compress?: boolean };
 
@@ -50,6 +50,82 @@ export function makeTinyBomc12(options: { faceSurfaceCode?: number; faceRoleCode
 		{ type: BOMC_SECTION.POSITIONS, bytes: positions, count: 1, compress: true },
 		{ type: BOMC_SECTION.TOPOLOGY, bytes: topology, count: 1, compress: true },
 		{ type: BOMC_SECTION.NORMALS, bytes: genericCodec(1, 1, packF32([0, 0, 1])), count: 1, compress: true },
+		{ type: BOMC_SECTION.DEFINITIONS, bytes: definitions, count: 1, compress: true },
+		{ type: BOMC_SECTION.INSTANCES, bytes: instances, count: 1, compress: true },
+		{ type: BOMC_SECTION.TRANSFORMS, bytes: genericCodec(5, 1, Uint8Array.of(0)), count: 1, compress: true },
+		{ type: BOMC_SECTION.COVERAGE, bytes: packU32([1, 1, 0, 0, 0, 0]), count: 1, compress: true },
+		{ type: BOMC_SECTION.ENCODING_CONTRACT, bytes: encoding, count: 1, compress: true }
+	]);
+}
+
+/** A small closed room model for Rooms review and analysis browser coverage. */
+export function makeTinyRoomBomc12(): Uint8Array {
+	const outputPoint = (x: number, y: number, z: number) => ({ x, y, z });
+	const sourcePoint = ({ x, y, z }: { x: number; y: number; z: number }) => ({ x, y: -z, z: y });
+	const roomFaces = [
+		{ surface: 2, role: 2, normal: [0, 0, 1], points: [outputPoint(0, 0, 0), outputPoint(4, 0, 0), outputPoint(4, 0, 3), outputPoint(0, 0, 3)] },
+		{ surface: 3, role: 3, normal: [0, 0, -1], points: [outputPoint(0, 3, 0), outputPoint(4, 3, 0), outputPoint(4, 3, 3), outputPoint(0, 3, 3)] },
+		{ surface: 1, role: 1, normal: [0, 0, 1], points: [outputPoint(0, 0, 0), outputPoint(4, 0, 0), outputPoint(4, 3, 0), outputPoint(0, 3, 0)] },
+		{ surface: 1, role: 1, normal: [1, 0, 0], points: [outputPoint(4, 0, 0), outputPoint(4, 0, 3), outputPoint(4, 3, 3), outputPoint(4, 3, 0)] },
+		{ surface: 1, role: 1, normal: [0, 0, -1], points: [outputPoint(4, 0, 3), outputPoint(0, 0, 3), outputPoint(0, 3, 3), outputPoint(4, 3, 3)] },
+		{ surface: 1, role: 1, normal: [-1, 0, 0], points: [outputPoint(0, 0, 3), outputPoint(0, 0, 0), outputPoint(0, 3, 0), outputPoint(0, 3, 3)] }
+	];
+	const sourcePoints = roomFaces.flatMap((face) => face.points.map(sourcePoint));
+	const positions = positionBlock(2, packF32(sourcePoints.flatMap(({ x, y, z }) => [x, y, z])), [0, 0, 0], [0, 0, 0], sourcePoints.length);
+	const loopIndices: number[] = [];
+	const triangleIndices: number[] = [];
+	roomFaces.forEach((_, faceIndex) => {
+		const start = faceIndex * 4;
+		loopIndices.push(start, start + 1, start + 2, start + 3);
+		triangleIndices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+	});
+	const topology = topologyBlock(loopIndices, triangleIndices);
+	const faceCount = roomFaces.length;
+	const faceColumns = concat(
+		Uint8Array.of(1, 1, 1, 1), packU32([faceCount, faceCount, faceCount, faceCount, faceCount]),
+		Uint8Array.from(roomFaces.map((face) => face.surface)), new Uint8Array(faceCount),
+		Uint8Array.from(roomFaces.map((face) => face.role)),
+		new Uint8Array(faceCount).fill(0xff), new Uint8Array(faceCount).fill(0xff), new Uint8Array(faceCount).fill(0xff), new Uint8Array(faceCount).fill(0xff),
+		...roomFaces.map(() => varuint(1)), ...roomFaces.map(() => varuint(6)), ...roomFaces.map(() => varuint(4))
+	);
+	const meshes = concat(Uint8Array.of(1, 1, 0, 0), packU32([1]), Uint8Array.of(0), ...[
+		[sourcePoints.length], [0], [faceCount], [0], [0], [0], [positions.length], [0], [topology.length], [0], [0]
+	].map(packU32));
+	const normals = genericCodec(1, faceCount, packF32(roomFaces.flatMap((face) => face.normal)));
+	const strings = stringSection(['model', 'tiny-rooms-analysis-test.bomc']);
+	const model = concat(Uint8Array.of(1, 1, 1, 5), packU32([0]), packF64([0, -3, 0, 4, 0, 3]), packU32([0, 0, 1, faceCount, 1, 1, 1, 0, 0]), Uint8Array.of(1, 0));
+	const definitions = concat(Uint8Array.of(1, 1, 1, 0), packU32([1]), Uint8Array.of(0), Uint8Array.of(1), Uint8Array.of(0));
+	const instances = concat(
+		Uint8Array.of(1, 1, 1, 1, 1, 1, 0, 0), packU32([1]),
+		Uint8Array.of(0), Uint8Array.of(1), Uint8Array.of(0xff), Uint8Array.of(0), Uint8Array.of(0),
+		Uint8Array.of(0xff), Uint8Array.of(0xff), Uint8Array.of(1), Uint8Array.of(0), Uint8Array.of(0xff)
+	);
+	const encoding = new Uint8Array(76);
+	const encodingView = new DataView(encoding.buffer);
+	encodingView.setUint16(0, 1, true);
+	encodingView.setUint8(2, 1);
+	encodingView.setBigUint64(4, 0n, true);
+	encodingView.setFloat64(12, 0, true);
+	encodingView.setFloat64(20, 0, true);
+	encodingView.setBigUint64(28, 0n, true);
+	encodingView.setFloat64(36, 0.00001, true);
+	encodingView.setFloat64(44, 0.00001, true);
+	encodingView.setFloat64(52, 0.00001, true);
+	encodingView.setFloat64(60, 0.00001, true);
+	encodingView.setUint8(68, 1);
+	encodingView.setUint8(69, 1);
+	encodingView.setUint8(70, 1);
+	encodingView.setUint8(71, 1);
+	encodingView.setUint32(72, 1, true);
+
+	return buildContainer([
+		{ type: BOMC_SECTION.MODEL, bytes: model, count: 1, compress: true },
+		{ type: BOMC_SECTION.STRINGS, bytes: strings, count: 2, compress: true },
+		{ type: BOMC_SECTION.MESHES, bytes: meshes, count: 1, compress: true },
+		{ type: BOMC_SECTION.FACES, bytes: faceColumns, count: faceCount, compress: true },
+		{ type: BOMC_SECTION.POSITIONS, bytes: positions, count: 1, compress: true },
+		{ type: BOMC_SECTION.TOPOLOGY, bytes: topology, count: 1, compress: true },
+		{ type: BOMC_SECTION.NORMALS, bytes: normals, count: faceCount, compress: true },
 		{ type: BOMC_SECTION.DEFINITIONS, bytes: definitions, count: 1, compress: true },
 		{ type: BOMC_SECTION.INSTANCES, bytes: instances, count: 1, compress: true },
 		{ type: BOMC_SECTION.TRANSFORMS, bytes: genericCodec(5, 1, Uint8Array.of(0)), count: 1, compress: true },

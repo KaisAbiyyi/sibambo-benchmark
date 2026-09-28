@@ -74,6 +74,32 @@ test('rejects another engine before dispatching the E4 worker', async ({ page })
 	await expect(page.getByText('wrong-engine', { exact: true })).toHaveCount(0);
 });
 
+test('keeps the loaded model when a bounded sidecar read or replacement artifact fails', async ({ page }) => {
+	const modelId = 'preserved-e4-after-replacement-failure';
+	await loadTinyE4(page, modelId);
+	const oversizedSidecar = Buffer.alloc(4 * 1024 * 1024 + 1, 0x20);
+	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'replacement.bomc', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'oversized.provenance.json', mimeType: 'application/json', buffer: oversizedSidecar });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('4 MiB');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
+
+	const invalidBytes = Buffer.from('not a BOMC artifact');
+	const invalidProvenance = {
+		schema: 'sibambo-research-provenance-v1', engine: 'e4',
+		artifact: { sha256: createHash('sha256').update(invalidBytes).digest('hex'), bytes: invalidBytes.length, format: 'bomc-1.2', profile: 'exact' },
+		producer: { label: 'Synthetic invalid replacement fixture', sourceTreeSha256: E4_PROVENANCE_POLICY_V1.producer.sourceTreeSha256![0] },
+		model: { id: 'invalid-replacement' },
+		capture: { id: 'invalid-replacement', exportedAt: new Date().toISOString(), evidence: 'Generated structural rejection fixture.', method: 'operator-attested' }
+	};
+	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'invalid-replacement.bomc', mimeType: 'application/octet-stream', buffer: invalidBytes });
+	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'invalid-replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalidProvenance)) });
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('BOMC 1.2');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
+	await expect(page.locator('.viewport canvas')).toHaveCount(1);
+});
+
 test('cancelling a delayed E4 viewport clears the run and allows a later load', async ({ page }) => {
 	await delayViewportMount(page);
 	const bytes = Buffer.from(makeTinyBomc12());

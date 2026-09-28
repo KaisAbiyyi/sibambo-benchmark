@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, importDataset, loadDataset, saveEvaluation, saveRun } from '../src/lib/research/dataset';
+import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, importDataset, loadDataset, MAX_RESEARCH_DATASET_JSON_BYTES, saveEvaluation, saveRun } from '../src/lib/research/dataset';
 import { createRunObservation } from '../src/lib/research/observations';
 import { VISUAL_CRITERIA, type BenchmarkRun, type ResearchDataset, type VisualEvaluation } from '../src/lib/research/types';
 
@@ -86,6 +86,18 @@ describe('research dataset persistence', () => {
 		expect(portable.runs.map((item) => (item.renderer?.camera as { position: number[] }).position)).toEqual([[1, 2, 3], [4, 5, 6]]);
 		expect(portable.runs[0]?.diagnostics.instrumentManifest).toEqual(manifest);
 		expect(importDataset(JSON.stringify(portable)).runs).toHaveLength(2);
+	});
+
+	test('round-trips screenshot-heavy portable datasets larger than the ancillary JSON default', () => {
+		const screenshot = `data:image/png;base64,${'A'.repeat(5 * 1024 * 1024)}`;
+		saveRun(run({ id: 'screenshot-heavy', screenshot }));
+		const exported = exportDatasetJson(loadDataset());
+		expect(exported.length).toBeGreaterThan(4 * 1024 * 1024);
+		expect(exported.length).toBeLessThan(MAX_RESEARCH_DATASET_JSON_BYTES);
+
+		memory.clear();
+		const imported = importDataset(exported);
+		expect(imported.runs[0]?.screenshot).toBe(screenshot);
 	});
 
 	test('rejects malformed hashes, status values, out-of-range ratings, and dangling run links', () => {

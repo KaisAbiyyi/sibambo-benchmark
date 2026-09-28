@@ -11,7 +11,7 @@ Sibambo Benchmark is a standalone SvelteKit research app for importing model art
 - A GET-only server API for the build identity and registered artifacts.
 - Shared contract, importer, provenance, scene-runtime, and viewport packages.
 
-This repository contains no source SKP models or BOMC capture files. It has no hosted database or server-side dataset storage. The publication catalog is intentionally empty, so a preview deployment returns an empty capture list.
+This repository contains no source SKP models or BOMC capture files. It has no hosted database or server-side dataset storage. The publication catalog is intentionally empty; a deployment configured with this catalog has no capture entries to serve. This snapshot does not establish a hosted deployment.
 
 ## Routes
 
@@ -27,6 +27,8 @@ This repository contains no source SKP models or BOMC capture files. It has no h
 | **GET /api/research/artifacts/{id}** | Read a registered artifact when its file is provisioned |
 
 All server endpoints are GET-only. Uploads are selected in the browser and processed by app-owned workers. The server has no upload or dataset-write endpoint.
+
+In the tested E4 replacement flow, a rejected candidate leaves the previous loaded result and viewport available; rollback re-arms the prior viewport readiness. See [Verification and release status](docs/verification.md) for the scope of this synthetic workflow evidence.
 
 ## Run locally
 
@@ -45,18 +47,18 @@ bun run test
 bun run build
 ~~~
 
-The app-specific package scripts are under **apps/benchmark/package.json**. The frozen install and local production build passed for this staged snapshot; the check, unit, and browser-test suites were not rerun here. See [Verification and release status](docs/verification.md) for the exact limits of that evidence.
+The app-specific package scripts are under **apps/benchmark/package.json**. The frozen install, check, unit tests, browser tests, and local production build passed for this staged snapshot. One browser test that requires a configured local E4 capture was skipped because this snapshot has no capture corpus. See [Verification and release status](docs/verification.md) for the exact limits of that evidence.
 
 ## Data and evidence
 
-The browser stores runs and evaluations in local storage for the current browser profile and site origin. Export JSON to back up or move records; run metrics and evaluations can also be exported as CSV. The Vercel preview origin has its own browser storage. No records are synchronized between devices or written to a hosted database.
+The browser stores runs and evaluations in local storage for the current browser profile and site origin. Export JSON to back up or move records; run metrics and evaluations can also be exported as CSV. Each configured site origin has separate browser storage. No records are synchronized between devices or written to a hosted database.
 
-The publication catalog at **apps/benchmark/src/lib/server/research-catalog.json** is empty, and the repository includes no referenced capture binaries. Therefore **GET /api/research/catalog** returns **[]** in the preview. A catalog entry appears when its registered file is provisioned and its byte count matches the manifest; the artifact endpoint checks the SHA-256 when the file is requested.
+The publication catalog at **apps/benchmark/src/lib/server/research-catalog.json** is empty, and the repository includes no referenced capture binaries. A deployment using this publication catalog therefore returns **[]** from **GET /api/research/catalog**. A catalog entry appears when its registered file is provisioned and its byte count matches the manifest; the artifact endpoint checks the SHA-256 when the file is requested.
 
-Use files from trusted sources until parsing budgets are in place. Admission checks and provenance metadata do not make arbitrary files safe to parse.
+**Resource limits:** selected model artifacts are capped at 256 MiB. The E4 importer applies bounded section decoding and count, geometry, and work checks; these parser caps remain provisional pending cross-model corpus validation. Selected provenance JSON is read through a byte-bounded helper before parsing. CleanPKG checks entry and expansion budgets while decompressing, counts emitted bytes, and fails fast by stopping the stream when a bound is crossed. Benchmark dataset JSON import and export is capped at 16 MiB, and browser persistence is capped at 8 MiB of serialized data; browser storage may impose a lower quota. These defensive limits do not authenticate input or guarantee safe processing. See [Data and evidence](docs/data-and-evidence.md#input-resource-limits) for details.
 
 See [Architecture](docs/architecture.md) for routes, request flow, and package boundaries. The [Vercel deployment guide](docs/deployment.md) records project settings and their current verification limit. See [Data and evidence](docs/data-and-evidence.md) for storage, timing definitions, and limits. [Verification and release status](docs/verification.md) records the checks run for this snapshot. The app-specific guide is [apps/benchmark/README.md](apps/benchmark/README.md). See [LICENSE](LICENSE) for the project license.
 
-## Vercel preview
+## Vercel configuration
 
-The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and the unverified Bun workspace install detail. A Vercel deployment serves the app, not a hosted research-data service. With the publication catalog empty and no capture files included, its catalog endpoint remains empty.
+The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and the unverified hosted Bun workspace install detail. In a configured Vercel deployment, the app serves its routes but does not provide a hosted research-data service. With this publication catalog and no capture files, the catalog endpoint returns an empty list. A standalone hosted build or deployment is not verified by this snapshot.

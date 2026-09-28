@@ -1225,8 +1225,8 @@ async function unzipCleanPackage(input: Uint8Array, limits: CleanPackageLimits):
 	let startedEntries = 0;
 	let failure: Error | null = null;
 	const fail = (message: string) => {
-		if (failure) return;
-		failure = new Error(message);
+		if (!failure) failure = new Error(message);
+		throw failure;
 	};
 
 	unzip.register(UnzipPassThrough);
@@ -1234,24 +1234,22 @@ async function unzipCleanPackage(input: Uint8Array, limits: CleanPackageLimits):
 	unzip.onfile = (file) => {
 		if (failure) return;
 		entryCount += 1;
-		if (entryCount > limits.maxEntryCount) { fail(`CleanPKG entry count exceeds the ${limits.maxEntryCount} entry limit.`); return; }
+		if (entryCount > limits.maxEntryCount) fail(`CleanPKG entry count exceeds the ${limits.maxEntryCount} entry limit.`);
 		const cleanPath = file.name.replace(/\\/g, '/');
 		if (cleanPath.includes('../') || cleanPath.startsWith('/') || /^[a-zA-Z]:/.test(cleanPath)) {
 			fail(`CleanPKG path traversal is not permitted (${file.name}).`);
-			return;
 		}
+		const retained = file.name === 'manifest.json' || file.name === 'buffers.bin' || cleanPath.startsWith('assets/');
+		if (!retained) return;
 		if (file.originalSize !== undefined) {
 			if (file.originalSize > limits.maxEntryUncompressedBytes) {
 				fail(`CleanPKG entry ${file.name} exceeds the ${limits.maxEntryUncompressedBytes} byte uncompressed entry limit.`);
-				return;
 			}
 			declaredBytes += file.originalSize;
 			if (!Number.isSafeInteger(declaredBytes) || declaredBytes > limits.maxTotalUncompressedBytes) {
 				fail(`CleanPKG declared expanded output exceeds the ${limits.maxTotalUncompressedBytes} byte limit.`);
-				return;
 			}
 		}
-		if (file.name !== 'manifest.json' && file.name !== 'buffers.bin' && !cleanPath.startsWith('assets/')) return;
 		startedEntries += 1;
 		if (file.compression === 8) {
 			const chunks: Uint8Array[] = [];

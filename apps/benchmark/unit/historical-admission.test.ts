@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { admitHistoricalFile } from '../src/lib/research/historical-admission';
-import { bytesFor, provenanceFor } from '../../../tests/research-fixtures';
+import { bytesFor, provenanceFor } from './helpers/research-fixtures';
 
 const file = (bytes: Uint8Array, name = 'chosen-input.data') => new File([Uint8Array.from(bytes).buffer], name, { type: 'application/octet-stream' });
 

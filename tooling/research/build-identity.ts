@@ -21,6 +21,16 @@ export type AppBuildIdentity = {
 
 const isSourceTest = (file: string) => /(?:^|\/)[^/]+\.(?:test|spec)\.[^/]+$/i.test(file);
 
+/** Hash shared workspace TypeScript configs that affect package compilation. */
+export function fingerprintWorkspaceTypeScriptConfigs(repoRoot: string): string {
+	const root = path.resolve(repoRoot);
+	const fingerprint = createHash('sha256');
+	for (const relative of ['tsconfig.json', 'packages/tsconfig.json']) {
+		fingerprint.update(relative).update('\0').update(readFileSync(path.join(root, relative))).update('\0');
+	}
+	return fingerprint.digest('hex');
+}
+
 /** Fingerprint one app and its declared internal package closure without hashing unrelated domains. */
 export function getAppBuildIdentity(options: {
 	appName: string;
@@ -90,6 +100,9 @@ export function getAppBuildIdentity(options: {
 	addBuildConfig(workspaceManifest, 'package.json');
 	addBuildConfig(lockfile, 'bun.lock');
 	addBuildConfig(buildIdentitySource, 'tooling/research/build-identity.ts');
+	const workspaceTypeScriptConfigsSha256 = fingerprintWorkspaceTypeScriptConfigs(repoRoot);
+	fingerprint.update('workspace-typescript-configs-sha256').update('\0').update(workspaceTypeScriptConfigsSha256).update('\0');
+	buildConfigFingerprint.update('workspace-typescript-configs-sha256').update('\0').update(workspaceTypeScriptConfigsSha256).update('\0');
 	const policyPath = path.join(repoRoot, 'packages/provenance/src/policies/e4-v1.ts');
 	const dataManifestPath = path.join(appRoot, 'src/lib/server/research-catalog.json');
 	const policySha256 = statSync(policyPath, { throwIfNoEntry: false })?.isFile()

@@ -15,6 +15,8 @@ Benchmark is the model-import and research-record workspace. It offers E1–E3 h
 
 The server API is GET-only. It has no file-upload or dataset-write endpoint. Artifact selection and parsing happen in the browser.
 
+For the tested E4 replacement path, rejecting a candidate preserves the previously loaded result and viewport, and rollback re-arms its readiness. This documents import and viewport state behavior, not exporter fidelity or cross-model validation; see [Verification](../../docs/verification.md).
+
 ## Run locally
 
 Run these commands from the repository root:
@@ -31,15 +33,15 @@ The app is available at **http://localhost:5173**. The workspace install is requ
 
 ## Storage and files
 
-The published catalog is intentionally empty, and this repository contains no SKP models or BOMC capture files. As a result, the preview catalog endpoint returns **[]**. To make a registered artifact appear, a deployment needs both a catalog record and the corresponding file with the declared byte count. The artifact endpoint checks the SHA-256 when that file is requested. Filesystem path overrides do not provide durable storage.
+The published catalog is intentionally empty, and this repository contains no SKP models or BOMC capture files. A deployment configured with this catalog therefore returns **[]** from the catalog endpoint. To make a registered artifact appear, a deployment needs both a catalog record and the corresponding file with the declared byte count. The artifact endpoint checks the SHA-256 when that file is requested. Filesystem path overrides do not provide durable storage; a hosted build or deployment is not verified by this snapshot.
 
-Runs and evaluations are saved in browser local storage under a key scoped to this app and site origin. Export JSON for backup or transfer; CSV exports are available for run metrics and evaluations. Records may contain model names, source and artifact hashes, browser details, screenshots, evaluator identifiers, and notes. Review an export before sharing it. Browser storage is not a hosted database or a backup service.
+Runs and evaluations are saved in browser local storage under a key scoped to this app and site origin. Dataset JSON import and export are capped at 16 MiB; local persistence is capped at 8 MiB of serialized data, and browser storage may impose a lower quota. Export JSON for backup or transfer; CSV exports are available for run metrics and evaluations. Records may contain model names, source and artifact hashes, browser details, screenshots, evaluator identifiers, and notes. Review an export before sharing it. Browser storage is not a hosted database or a backup service.
 
-Use files from trusted sources until parsing budgets are in place. The current admission layer rejects zero-byte files and files larger than 256 MiB, validates provenance and SHA-256, and checks the declared format. These checks do not establish that arbitrary input is safe to parse.
+Selected artifacts are capped at 256 MiB. The E4 importer applies bounded section, count, geometry, and work checks; those caps remain provisional pending cross-model corpus validation. Selected provenance JSON uses a byte-bounded reader. CleanPKG enforces entry and expansion limits while streaming decompression and fails fast when emitted output crosses a bound. These controls do not authenticate files or guarantee that arbitrary input is safe to parse.
 
-## Vercel preview
+## Vercel project configuration
 
-The app uses the Vercel adapter when building in Vercel and the Node adapter for local builds. In the Vercel project settings:
+The app uses the Vercel adapter in a Vercel build environment and the Node adapter for local builds. A standalone hosted build or deployment is not verified by this snapshot. If configuring a Vercel project:
 
 1. Connect this GitHub repository to enable branch and pull-request previews.
 2. Set **Root Directory** to **apps/benchmark**.
@@ -47,4 +49,4 @@ The app uses the Vercel adapter when building in Vercel and the Node adapter for
 4. Leave the install command auto-detected. Bun 1.3.10 found the root workspace and lockfile when installed from this app directory locally, but Vercel's hosted install path has not been verified; see [Vercel deployment](../../docs/deployment.md). Leave the SvelteKit build command at its default, or use **bun run build** from the app root if an override is needed.
 5. Leave output handling to the SvelteKit adapter.
 
-The preview has no registered artifacts until capture files are provisioned. Browser-local records remain in each visitor’s own browser and site origin.
+The catalog is empty until capture files and matching catalog entries are provisioned. Browser-local records remain in each visitor’s browser and site origin.

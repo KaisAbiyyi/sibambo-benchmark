@@ -16,4 +16,4 @@ Vercel's documentation confirms app-root projects and outside-root shared source
 
 ## Data and domain boundaries
 
-Use the default Vercel domain for an initial deployment. The published capture catalog is empty and no model binaries are bundled, so the catalog endpoint remains empty. Run records and evaluations stay in each visitor's browser-local storage; Vercel does not add a hosted research database or backup. Connecting a legacy live domain is a separate cutover requiring its own data and rollback evidence.
+If a Vercel deployment is configured with the current publication catalog, its catalog endpoint will be empty until capture files and matching catalog entries are provisioned. Run records and evaluations stay in each visitor's browser-local storage; Vercel does not itself add a hosted research database or backup. Use the default Vercel domain for an initial deployment. Connecting a legacy live domain is a separate cutover requiring its own data and rollback evidence.

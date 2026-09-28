@@ -7,11 +7,17 @@
 	import type { HistoricalEngine } from '$lib/research/historical-import';
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
+	import { readBoundedJsonText } from '@sibambo/provenance';
 	import { PreparedSceneViewport, type ViewMode } from '@sibambo/viewport';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
 	const engineNames: Record<HistoricalEngine, string> = { e1: 'Tiered JSON 2.0', e2: 'Canonical JSON v3', e3: 'CleanPKG 1.0' };
+	type LoadedHistoricalState = {
+		result: Awaited<ReturnType<typeof loadHistoricalInWorker>> | null; run: BenchmarkRun | null;
+		viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; hostChildren: Node[];
+		loadStartedAt: number; buildStartedAt: number;
+	};
 	let sourceFile = $state<File | null>(null);
 	let sidecarFile = $state<File | null>(null);
 	let result = $state.raw<Awaited<ReturnType<typeof loadHistoricalInWorker>> | null>(null);
@@ -30,6 +36,7 @@
 	let controller: AbortController | null = null;
 	let generation = 0;
 	let pendingViewportMount: Promise<PreparedSceneViewport | null> | null = null;
+	let loadSnapshot: LoadedHistoricalState | null = null;
 	let loadStartedAt = 0;
 	let buildStartedAt = 0;
 	let heapBefore: number | null = null;
@@ -41,13 +48,46 @@
 		result = null; run = null;
 		ready = false; saved = false;
 	}
-	async function mountViewport(request: number, input: Parameters<typeof PreparedSceneViewport.mount>[1]) {
+	function snapshotLoadedState(): LoadedHistoricalState {
+		return { result, run, viewport, ready, saved, hostChildren: viewportHost ? Array.from(viewportHost.childNodes) : [], loadStartedAt, buildStartedAt };
+	}
+	function restoreLoadedState(snapshot: LoadedHistoricalState) {
+		if (viewport && viewport !== snapshot.viewport) viewport.dispose();
+		result = snapshot.result; run = snapshot.run; viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved;
+		loadStartedAt = snapshot.loadStartedAt; buildStartedAt = snapshot.buildStartedAt;
+		if (viewportHost) viewportHost.replaceChildren(...snapshot.hostChildren);
+		if (snapshot.viewport && snapshot.run) armViewportReadiness(snapshot.viewport, snapshot.run.id, snapshot.loadStartedAt, snapshot.buildStartedAt);
+	}
+	function armViewportReadiness(target: PreparedSceneViewport, runId: string, observationLoadStart: number, observationBuildStart: number) {
+		target.setOnReady((observation) => {
+			if (viewport !== target || !run || run.id !== runId) return;
+			const renderer: RendererEvidence = {
+				capturedAt: new Date().toISOString(),
+				firstFrameAfterBuildMs: observation.firstFrameAtMs === null ? null : Math.max(0, observation.firstFrameAtMs - observationBuildStart),
+				firstFrameAtMs: observation.firstFrameAtMs, readyAtMs: observation.readyAtMs,
+				texturesSettledAfterBuildMs: observation.readyAtMs === null ? null : Math.max(0, observation.readyAtMs - observationBuildStart),
+				ready: observation.readyAtMs !== null, backend: observation.backend, camera: observation.camera ?? null,
+				viewport: observation.viewport, scene: observation.scene ?? {}, renderer: observation.renderer ?? {},
+				resources: observation.resources ?? {}, appearance: observation.appearance ?? {}, frame: {}
+			};
+			run = { ...run, status: 'ready', renderer, measurements: {
+				...run.measurements,
+				firstFrameFromLoadMs: observation.firstFrameAtMs === null ? null : Math.max(0, observation.firstFrameAtMs - observationLoadStart),
+				readyFromLoadMs: observation.readyAtMs === null ? null : Math.max(0, observation.readyAtMs - observationLoadStart)
+			} };
+			ready = renderer.ready;
+		});
+	}
+	async function mountViewport(request: number, input: Parameters<typeof PreparedSceneViewport.mount>[1], snapshot: LoadedHistoricalState) {
 		const previousMount = pendingViewportMount;
 		if (previousMount) await previousMount.catch(() => null);
 		if (request !== generation || !viewportHost) return null;
 		const mount = PreparedSceneViewport.mount(viewportHost, input).then((nextViewport) => {
 			if (request !== generation) {
 				nextViewport.dispose();
+				if (loadSnapshot !== null || request < generation) {
+					if (viewportHost) viewportHost.replaceChildren(...snapshot.hostChildren);
+				}
 				return null;
 			}
 			return nextViewport;
@@ -63,12 +103,13 @@
 		const request = ++generation;
 		controller?.abort();
 		controller = new AbortController();
-		busy = true; ready = false; saved = false; error = ''; notice = ''; loadStatus = 'Checking provenance and artifact hash…';
-		clearLoadedState();
+		const previousState = snapshotLoadedState();
+		loadSnapshot = previousState;
+		busy = true; error = ''; notice = ''; loadStatus = 'Checking provenance and artifact hash…';
 		loadStartedAt = performance.now();
 		heapBefore = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ?? null;
 		try {
-			const manifest = JSON.parse(await sidecar.text()) as unknown;
+			const manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown;
 			const admitted = await admitHistoricalFile(file, engine, manifest);
 			if (request !== generation) return;
 			loadStatus = 'Starting the Benchmark import worker…';
@@ -114,34 +155,24 @@
 			},
 				renderer: null, warnings: imported.diagnostics.textureReferences ? ['Historical JSON texture references are not embedded; texture appearance is not measured.'] : [], error: null, screenshot: null
 			};
+			ready = false; saved = false;
 			await tick();
 			if (request !== generation || !viewportHost) return;
 			buildStartedAt = performance.now();
-			const nextViewport = await mountViewport(request, { scene: imported.preparedRuntimeScene, appearance: imported.appearance });
+			const nextViewport = await mountViewport(request, { scene: imported.preparedRuntimeScene, appearance: imported.appearance }, previousState);
 			if (!nextViewport) return;
 			nextViewport.setViewMode(viewMode);
-			nextViewport.setOnReady((observation) => {
-				if (request !== generation || !run) return;
-				const renderer: RendererEvidence = {
-					capturedAt: new Date().toISOString(),
-					firstFrameAfterBuildMs: observation.firstFrameAtMs === null ? null : Math.max(0, observation.firstFrameAtMs - buildStartedAt),
-					firstFrameAtMs: observation.firstFrameAtMs, readyAtMs: observation.readyAtMs,
-					texturesSettledAfterBuildMs: observation.readyAtMs === null ? null : Math.max(0, observation.readyAtMs - buildStartedAt),
-					ready: observation.readyAtMs !== null, backend: observation.backend, camera: observation.camera ?? null,
-					viewport: observation.viewport, scene: observation.scene ?? {}, renderer: observation.renderer ?? {},
-					resources: observation.resources ?? {}, appearance: observation.appearance ?? {}, frame: {}
-				};
-				run = { ...run, status: 'ready', renderer, measurements: {
-					...run.measurements,
-					firstFrameFromLoadMs: observation.firstFrameAtMs === null ? null : Math.max(0, observation.firstFrameAtMs - loadStartedAt),
-					readyFromLoadMs: observation.readyAtMs === null ? null : Math.max(0, observation.readyAtMs - loadStartedAt)
-				} };
-				ready = renderer.ready;
-			});
+			const previousViewport = loadSnapshot?.viewport;
 			viewport = nextViewport;
+			if (run) armViewportReadiness(nextViewport, run.id, loadStartedAt, buildStartedAt);
+			if (previousViewport && previousViewport !== nextViewport) previousViewport.dispose();
+			loadSnapshot = null;
 		} catch (cause) {
-			if (request === generation && !(cause instanceof DOMException && cause.name === 'AbortError')) error = cause instanceof Error ? cause.message : 'Historical model could not be opened.';
-		} finally { if (request === generation) busy = false; }
+			if (request === generation && !(cause instanceof DOMException && cause.name === 'AbortError')) {
+				if (loadSnapshot) restoreLoadedState(loadSnapshot);
+				error = cause instanceof Error ? cause.message : 'Historical model could not be opened.';
+			}
+		} finally { if (request === generation) { busy = false; loadSnapshot = null; } }
 	}
 	function setMode(mode: ViewMode) { viewMode = mode; viewport?.setViewMode(mode); }
 	function saveObservation() {
@@ -160,7 +191,11 @@
 		const blob = new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' });
 		const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${run.id}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 	}
-	function cancelLoad() { generation += 1; controller?.abort(); controller = null; busy = false; clearLoadedState(); loadStatus = 'Model load cancelled.'; notice = ''; error = 'Model load cancelled.'; }
+	function cancelLoad() {
+		generation += 1; controller?.abort(); controller = null; busy = false;
+		if (loadSnapshot) restoreLoadedState(loadSnapshot); else clearLoadedState();
+		loadSnapshot = null; loadStatus = 'Model load cancelled.'; notice = ''; error = 'Model load cancelled.';
+	}
 	function unload() { cancelLoad(); if (sourceInput) sourceInput.value = ''; if (sidecarInput) sidecarInput.value = ''; sourceFile = null; sidecarFile = null; }
 	function estimateTypedArrayBytes(imported: NonNullable<typeof result>) {
 		let total = 0;

@@ -2,8 +2,9 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { VISUAL_CRITERIA, type BenchmarkRun, type ResearchDataset, type VisualEvaluation } from './types';
-	import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, loadDataset, saveEvaluation, importDataset } from './dataset';
+	import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, loadDataset, saveEvaluation, importDataset, MAX_RESEARCH_DATASET_JSON_BYTES } from './dataset';
 	import { sameLoadAttempt } from './observations';
+	import { readBoundedJsonText } from '@sibambo/provenance';
 
 	let dataset = $state<ResearchDataset | null>(null);
 	let error = $state('');
@@ -206,7 +207,7 @@
 	}
 	async function importFile(event: Event) {
 		const file = (event.currentTarget as HTMLInputElement).files?.[0]; if (!file) return;
-		try { dataset = importDataset(await file.text()); error = ''; notice = `Imported and merged ${file.name}.`; refresh(); }
+		try { dataset = importDataset(await readBoundedJsonText(file, 'Research dataset', MAX_RESEARCH_DATASET_JSON_BYTES)); error = ''; notice = `Imported and merged ${file.name}.`; refresh(); }
 		catch (cause) { showError(cause); }
 		finally { if (importInput) importInput.value = ''; }
 	}
@@ -251,7 +252,7 @@
 		{#if selectedEvaluations.length}<div class="rating-summary"><h3>Ordinal rating distribution <small>({selectedEvaluations.length} evaluation{selectedEvaluations.length === 1 ? '' : 's'} · counts only; no mean score)</small></h3>{#each ratingSummary as row}<div class="summary-row"><strong>{row.criterion.label}</strong><span>{#each row.counts as count, i}<span>{i + 1}: {count}</span>{/each}<span>N/A: {row.notApplicable}</span></span></div>{/each}</div>{/if}
 		<div class="evaluation-list"><h3>Saved evaluations for this run <span>({selectedEvaluations.length})</span></h3>{#if selectedEvaluations.length}<div class="table-scroll"><table><thead><tr><th>Evaluator</th><th>Session</th><th>Reference</th><th>Ratings (geometry · similarity · materials · color · detail · artifacts · overall)</th><th>Notes</th></tr></thead><tbody>{#each selectedEvaluations as evaluation}<tr><td>{evaluation.evaluatorId}</td><td>{evaluation.sessionId}</td><td>{evaluation.referenceId}<br /><small>{evaluation.referenceNote}</small></td><td>{VISUAL_CRITERIA.map(({ id }) => evaluation.ratings[id] ?? 'N/A').join(' · ')}</td><td>{evaluation.notes || '—'}</td></tr>{/each}</tbody></table></div>{:else}<p class="empty-state">No evaluation is linked to the selected run yet.</p>{/if}</div>
 	</section>
-	<section class="panel exports"><div class="section-title"><div><p class="eyebrow">PORTABLE RESEARCH RECORDS</p><h2>Import and export</h2></div><p>JSON preserves the dataset for later import. CSV files are spreadsheet-safe; missing metrics and ratings export as N/A.</p></div><div class="actions"><button onclick={exportJson}>Export dataset JSON</button><button onclick={exportRuns}>Export run metrics CSV</button><button onclick={exportRatings}>Export evaluations CSV</button><button onclick={() => importInput.click()}>Import and merge JSON</button><input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={importFile} /></div><p class="storage-note">Saved in this browser only. Keep an exported JSON copy if these records need to move between devices.</p></section>
+	<section class="panel exports"><div class="section-title"><div><p class="eyebrow">PORTABLE RESEARCH RECORDS</p><h2>Import and export</h2></div><p>JSON preserves the dataset for later import. CSV files are spreadsheet-safe; missing metrics and ratings export as N/A.</p></div><div class="actions"><button onclick={exportJson}>Export dataset JSON</button><button onclick={exportRuns}>Export run metrics CSV</button><button onclick={exportRatings}>Export evaluations CSV</button><button onclick={() => importInput.click()}>Import and merge JSON</button><input bind:this={importInput} type="file" accept="application/json,.json" hidden onchange={importFile} /></div><p class="storage-note">Portable JSON supports up to 16 MiB, including screenshots; this browser stores up to 8 MiB locally. Large imports may need older runs removed before they fit. Keep an exported copy for records that need to move between devices.</p></section>
 	<footer>Ratings are ordinal and descriptive. Reference images and IDs are evaluator supplied; no automatic similarity score or model certification is produced.</footer>
 </main>
 

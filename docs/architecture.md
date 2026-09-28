@@ -17,6 +17,8 @@ The main page is implemented in [plus-page component](../apps/benchmark/src/rout
 
 The browser reads the user-selected artifact and sidecar, checks admission requirements, and transfers the admitted bytes to an app-owned worker. The worker returns parsed and prepared geometry for the viewport. A run is saved only after the user captures an observation. Uploading a file alone does not create a saved run.
 
+For tested rejected E4 replacements, Benchmark keeps the previous loaded result and viewport. Rollback re-arms the prior viewport readiness so the restored view can again report ready. This is synthetic workflow coverage and does not establish exporter fidelity or cross-model parity; see [Verification](verification.md).
+
 ## Server API
 
 The app exposes GET-only server routes:
@@ -45,8 +47,8 @@ The app Vite config calls [build-identity.ts](../tooling/research/build-identity
 
 An app-only copy cannot resolve the workspace imports or compute its build identity.
 
-## Vercel preview layout
+## Vercel project configuration
 
-The intended Vercel project uses **apps/benchmark** as its Root Directory and includes source files outside that directory for the shared packages and build helper. The exact hosted Bun workspace installation is not verified; see [Vercel deployment](deployment.md) before creating a project. The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; leave output handling to the adapter.
+If a Vercel project is configured, it should use **apps/benchmark** as its Root Directory and include source files outside that directory for the shared packages and build helper. The hosted Bun workspace installation and standalone hosted build remain unverified; see [Vercel deployment](deployment.md). The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; leave output handling to the adapter.
 
-Vercel hosts the app routes and GET functions. It does not persist browser local storage or provide the app with a hosted capture store.
+In a configured Vercel deployment, Vercel serves the app routes and GET functions. The app does not persist browser local storage or include a hosted capture store.

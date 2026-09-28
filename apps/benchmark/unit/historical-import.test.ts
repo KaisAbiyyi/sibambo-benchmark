@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { strToU8, unzipSync, zipSync } from 'fflate';
-import { bytesFor } from '../../../tests/research-fixtures';
+import { strToU8, unzipSync, zipSync, Unzip } from 'fflate';
+import { bytesFor } from './helpers/research-fixtures';
 import { importHistoricalModel } from '../src/lib/research/historical-import';
 import { canonicalV3ToLegacyBom, validateCanonicalV3 } from '../src/lib/research/engines/canonical-v3';
 import { CleanPackageLoader, createBoundedDeflateInputStream } from '../src/lib/research/engines/cleanpkg/clean-package-loader';
@@ -142,6 +142,25 @@ function zipWithForgedLocalSize(archive: Uint8Array, name: string, dataDescripto
 	return result;
 }
 
+async function withParsedZipEntryNames<T>(run: (parsedNames: Set<string>) => Promise<T>): Promise<T> {
+	const parsedNames = new Set<string>();
+	const originalPush = Unzip.prototype.push;
+	Unzip.prototype.push = function (chunk, final) {
+		const unzip = this as Unzip;
+		const previousOnFile = unzip.onfile;
+		unzip.onfile = (file) => {
+			parsedNames.add(file.name);
+			previousOnFile(file);
+		};
+		return originalPush.call(unzip, chunk, final);
+	};
+	try {
+		return await run(parsedNames);
+	} finally {
+		Unzip.prototype.push = originalPush;
+	}
+}
+
 describe('Benchmark historical engine adapters', () => {
 	test('E1 renders tiered schema 2.0 through Benchmark-owned prepared geometry', async () => {
 		const result = await importHistoricalModel('e1', e1Bytes(), 'sample.json', 'standard');
@@ -195,6 +214,37 @@ describe('Benchmark historical engine adapters', () => {
 		expect(result.diagnostics.limitations[0]).toContain('render-only');
 	});
 
+	test('E3 stops ZIP parsing immediately when the entry-count budget is exceeded', async () => {
+		const archive = zipSync({
+			'manifest.json': strToU8('{}'),
+			'buffers.bin': new Uint8Array(),
+			...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`ignored/member-${index}.bin`, strToU8('x')]))
+		});
+		const loader = new CleanPackageLoader();
+		const loadWithLimits = loader.load as unknown as (this: CleanPackageLoader, buffer: Uint8Array, fileName: string, options: { limits: { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number } }) => Promise<unknown>;
+		const parsedNames = await withParsedZipEntryNames(async (names) => {
+			await expect(loadWithLimits.call(loader, archive, 'bounded.cleanpkg', { limits: { maxEntryCount: 2, maxEntryUncompressedBytes: 2048, maxTotalUncompressedBytes: 4096 } })).rejects.toThrow(/entry count exceeds/i);
+			return names;
+		});
+		expect([...parsedNames]).toEqual(['manifest.json', 'buffers.bin', 'ignored/member-0.bin']);
+	});
+
+	test('E3 stops ZIP parsing when a retained entry exceeds its declared byte budget', async () => {
+		const archive = zipSync({
+			'manifest.json': strToU8('{}'),
+			'buffers.bin': new Uint8Array(),
+			'assets/large.bin': strToU8('x'.repeat(4096)),
+			'ignored/later.bin': strToU8('x')
+		});
+		const loader = new CleanPackageLoader();
+		const loadWithLimits = loader.load as unknown as (this: CleanPackageLoader, buffer: Uint8Array, fileName: string, options: { limits: { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number } }) => Promise<unknown>;
+		const parsedNames = await withParsedZipEntryNames(async (names) => {
+			await expect(loadWithLimits.call(loader, archive, 'bounded.cleanpkg', { limits: { maxEntryCount: 32, maxEntryUncompressedBytes: 2048, maxTotalUncompressedBytes: 4096 } })).rejects.toThrow(/uncompressed entry limit/i);
+			return names;
+		});
+		expect([...parsedNames]).toEqual(['manifest.json', 'buffers.bin', 'assets/large.bin']);
+	});
+
 	test('E3 enforces actual uncompressed archive budgets before retaining entries', async () => {
 		const entries = unzipSync(bytesFor('e3'));
 		entries['assets/padding.bin'] = strToU8('x'.repeat(4096));
@@ -202,6 +252,24 @@ describe('Benchmark historical engine adapters', () => {
 		const loader = new CleanPackageLoader();
 		const loadWithLimits = loader.load as unknown as (this: CleanPackageLoader, buffer: Uint8Array, fileName: string, options: { limits: { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number } }) => unknown;
 		await expect(loadWithLimits.call(loader, archive, 'bounded.cleanpkg', { limits: { maxEntryCount: 32, maxEntryUncompressedBytes: 2048, maxTotalUncompressedBytes: 4096 } })).rejects.toThrow(/uncompressed|expanded|entry limit/i);
+	});
+
+	test('E3 accepts oversized unretained ZIP members outside the expanded-size budget', async () => {
+		const entries = unzipSync(bytesFor('e3'));
+		entries['ignored/padding.bin'] = strToU8('x'.repeat(4096));
+		const archive = zipSync(entries);
+		const loader = new CleanPackageLoader();
+		const loadWithLimits = loader.load as unknown as (this: CleanPackageLoader, buffer: Uint8Array, fileName: string, options: { limits: { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number } }) => Promise<unknown>;
+		await expect(loadWithLimits.call(loader, archive, 'bounded.cleanpkg', { limits: { maxEntryCount: 32, maxEntryUncompressedBytes: 2048, maxTotalUncompressedBytes: 4096 } })).resolves.toBeDefined();
+	});
+
+	test('E3 checks unsafe unretained paths before excluding members from size budgets', async () => {
+		const entries = unzipSync(bytesFor('e3'));
+		entries['ignored/../padding.bin'] = strToU8('x'.repeat(4096));
+		const archive = zipSync(entries);
+		const loader = new CleanPackageLoader();
+		const loadWithLimits = loader.load as unknown as (this: CleanPackageLoader, buffer: Uint8Array, fileName: string, options: { limits: { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number } }) => Promise<unknown>;
+		await expect(loadWithLimits.call(loader, archive, 'bounded.cleanpkg', { limits: { maxEntryCount: 32, maxEntryUncompressedBytes: 2048, maxTotalUncompressedBytes: 4096 } })).rejects.toThrow(/path traversal/i);
 	});
 
 	test('E3 supplies compressed member bytes in bounded pull-sized chunks', async () => {
