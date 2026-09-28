@@ -59,6 +59,35 @@ test('dataset section shortcuts lead to readable single-column engine workspaces
 	expect((second?.y ?? 0)).toBeGreaterThan((first?.y ?? 0));
 });
 
+test('historical navigation stays on the selected engine across E1, E2, and E3', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const engine of ['e1', 'e2', 'e3']) {
+		await page.goto(`/historical/${engine}`);
+		const navigation = page.getByRole('navigation', { name: 'Benchmark mobile navigation' });
+		const historicalLink = navigation.getByRole('link', { name: 'Historical', exact: true });
+		await expect(historicalLink).toHaveAttribute('href', `/historical/${engine}`);
+		await expect(historicalLink).toHaveAttribute('aria-current', 'page');
+	}
+});
+
+test('unsaved historical source selection is preserved when route navigation is cancelled', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/historical/e2');
+	const stagedName = 'unsaved-e2-source.json';
+	await page.getByLabel('Artifact').setInputFiles({ name: stagedName, mimeType: 'application/json', buffer: Buffer.from('{}') });
+	await page.evaluate(() => {
+		window.sessionStorage.removeItem('mobile-route-guard-message');
+		Object.defineProperty(window, 'confirm', { configurable: true, value: (message: string) => {
+			window.sessionStorage.setItem('mobile-route-guard-message', message);
+			return false;
+		} });
+	});
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
+	await expect(page).toHaveURL(/\/historical\/e2$/);
+	await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('mobile-route-guard-message'))).toContain('staged files');
+	await expect.poll(() => page.getByLabel('Artifact').evaluate((element) => (element as HTMLInputElement).files?.[0]?.name)).toBe(stagedName);
+});
+
 test('viewport code is deferred until a model is admitted', async ({ page }) => {
 	for (const route of ['/', '/capture', '/historical/e2']) {
 		await page.goto(route);

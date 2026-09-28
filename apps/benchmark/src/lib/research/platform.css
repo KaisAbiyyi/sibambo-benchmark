@@ -273,6 +273,7 @@ tbody th { color: var(--color-text-secondary); font-weight: 650; }
 	.toolbar input[type="file"] { max-width: 180px; }
 	.toolbar-file-name { max-width: 110px; }
 	.toolbar button, .toolbar select, .toolbar .primary, .toolbar-more > summary, .file-pickers button, .actions button, .reference-tools button, .selectors select, .form-grid input, .wide select, .wide textarea, .rating-list select { min-height: 44px; }
+	.toolbar button { min-width: 44px; }
 	.toolbar > label:not(.visually-hidden) { display: grid; grid-column: 1 / -1; min-width: 0; align-items: stretch; gap: 5px; }
 	.toolbar > label select { width: 100%; }
 	.toolbar .mobile-primary-action { grid-column: 1 / -1; }
@@ -298,6 +299,10 @@ tbody th { color: var(--color-text-secondary); font-weight: 650; }
 	.table-scroll-note { display: block; margin: 10px 0 -7px; color: var(--color-text-muted); font-size: 11px; }
 	.metric-wrap, .table-scroll { max-width: 100%; overscroll-behavior-inline: contain; scrollbar-color: var(--color-primary-border) transparent; }
 	.metric-wrap table, .table-scroll table { min-width: 600px; }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+	.toolbar button, .toolbar select, .toolbar .primary, .toolbar-more > summary { min-height: 44px; }
+	.toolbar button { min-width: 44px; }
 }
 @media (max-width: 380px) {
 	.app-badge { display: none; }

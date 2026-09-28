@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { beforeNavigate } from '$app/navigation';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { admitE4File } from '$lib/research/e4-admission';
 	import { loadE4InWorker } from '$lib/research/e4-worker-client';
@@ -47,6 +48,10 @@
 	let loadStartedAt = 0;
 	let buildStartedAt = 0;
 
+	beforeNavigate(({ cancel }) => {
+		if (!saved && (sourceFile || sidecarFile || selectedCaptureId || result || run) && !window.confirm('Leave Benchmark capture? The staged files and unsaved observation will be cleared from this page.')) cancel();
+	});
+
 	onMount(() => {
 		void fetch('/api/research/catalog?engine=e4', { cache: 'no-store' }).then(async (response) => {
 			if (!response.ok) throw new Error('Registered capture catalog is unavailable.');
@@ -64,13 +69,14 @@
 
 	function stageSource(event: Event) {
 		invalidateStaging();
+		saved = false;
 		selectedCaptureId = '';
 		sourceFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
 		sidecarFile = null;
 		if (sidecarInput) sidecarInput.value = '';
 		error = ''; notice = '';
 	}
-	function stageSidecar(event: Event) { invalidateStaging(); selectedCaptureId = ''; sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
+	function stageSidecar(event: Event) { invalidateStaging(); saved = false; selectedCaptureId = ''; sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
 		result = null; run = null; provenance = null; artifactSha256 = '';
@@ -104,6 +110,7 @@
 	async function stageRegisteredCapture(event: Event) {
 		const id = (event.currentTarget as HTMLSelectElement).value;
 		invalidateStaging();
+		saved = false;
 		const request = stagingGeneration;
 		selectedCaptureId = id;
 		sourceFile = null; sidecarFile = null; error = ''; notice = '';

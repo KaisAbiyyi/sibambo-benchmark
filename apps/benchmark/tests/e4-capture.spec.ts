@@ -51,6 +51,46 @@ test('mobile E4 capture keeps the primary save and viewport recovery controls in
 	}
 	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 	expect(overflow).toBeLessThanOrEqual(1);
+
+	for (const viewportSize of [
+		{ width: 320, height: 720 },
+		{ width: 390, height: 844 },
+		{ width: 430, height: 932 },
+		{ width: 768, height: 1024 },
+		{ width: 844, height: 390 }
+	]) {
+		await page.setViewportSize(viewportSize);
+		await expect(page.locator('.viewport canvas')).toBeVisible();
+		const currentOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(currentOverflow, `${viewportSize.width}×${viewportSize.height} loaded E4 page overflow`).toBeLessThanOrEqual(1);
+		for (const label of ['Capture and save', 'Fit']) {
+			const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
+			expect(box?.width, `${label} width at ${viewportSize.width}×${viewportSize.height}`).toBeGreaterThanOrEqual(44);
+			expect(box?.height, `${label} height at ${viewportSize.width}×${viewportSize.height}`).toBeGreaterThanOrEqual(44);
+		}
+	}
+});
+
+test('unsaved mobile E4 capture is preserved when route navigation is cancelled', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await loadTinyE4(page, 'mobile-unsaved-route-run');
+	await page.evaluate(() => {
+		window.sessionStorage.removeItem('mobile-route-guard-message');
+		Object.defineProperty(window, 'confirm', { configurable: true, value: (message: string) => {
+			window.sessionStorage.setItem('mobile-route-guard-message', message);
+			return false;
+		} });
+	});
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
+	await expect(page).toHaveURL(/\/capture$/);
+	await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('mobile-route-guard-message'))).toContain('unsaved observation');
+	await expect(page.locator('.run-bar strong')).toHaveText('mobile-unsaved-route-run');
+	await expect(page.getByRole('button', { name: 'Capture and save', exact: true })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Capture and save', exact: true }).click();
+	await expect(page.locator('.notice')).toContainText('Saved observation');
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
+	await expect(page).toHaveURL('/');
 });
 
 async function downloadObservation(page: Page) {

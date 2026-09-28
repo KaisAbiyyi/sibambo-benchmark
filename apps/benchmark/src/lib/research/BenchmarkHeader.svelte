@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import '$lib/research/platform.css';
-	let { current }: { current: 'dataset' | 'capture' | 'historical' } = $props();
+	let { current, historicalEngine = 'e1' }: { current: 'dataset' | 'capture' | 'historical'; historicalEngine?: 'e1' | 'e2' | 'e3' } = $props();
 	const build = __SIBAMBO_APP_BUILD__;
 	let darkMode = $state(false);
+	const historicalHref = $derived(`/historical/${historicalEngine}`);
 
 	onMount(() => {
 		const saved = localStorage.getItem('sibambo-theme');
@@ -43,7 +44,7 @@
 		<a href="https://sibambo-editor.vercel.app/">Editor</a>
 		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
 		<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
-		<a href="/historical/e1" aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
+		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
 	</nav>
 
 	<div class="header-actions">
@@ -75,5 +76,5 @@
 <nav class="mobile-routebar" aria-label="Benchmark mobile navigation">
 	<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
 	<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
-	<a href="/historical/e1" aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
+	<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
 </nav>

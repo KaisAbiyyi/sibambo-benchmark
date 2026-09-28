@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { onDestroy, tick } from 'svelte';
 	import { page } from '$app/state';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
@@ -43,8 +44,12 @@
 	let buildStartedAt = 0;
 	let heapBefore: number | null = null;
 
-	function stageSource(event: Event) { sourceFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
-	function stageSidecar(event: Event) { sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
+	beforeNavigate(({ cancel }) => {
+		if (!saved && (sourceFile || sidecarFile || result || run) && !window.confirm('Leave Historical capture? The staged files and unsaved observation will be cleared from this page.')) cancel();
+	});
+
+	function stageSource(event: Event) { saved = false; sourceFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
+	function stageSidecar(event: Event) { saved = false; sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
 		result = null; run = null;
@@ -213,9 +218,9 @@
 <svelte:head><title>{engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark'}</title><meta name="description" content="Capture verified historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
 
 <main data-app="benchmark-historical">
-	<BenchmarkHeader current="historical" />
+	<BenchmarkHeader current="historical" historicalEngine={engine ?? 'e1'} />
 	<section class="toolbar">
-		<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) location.href = `/historical/${next}`; }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
+		<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
 		<label class="visually-hidden">Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
 		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
