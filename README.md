@@ -1,5 +1,7 @@
 # Sibambo Benchmark
 
+The standalone workspace follows the versioned [Sibambo UI contract](https://github.com/KaisAbiyyi/sibambo/blob/main/docs/sibambo-ui-contract-ui-reunification-001-v1.1.md), based on the production `model-eval` interface. Benchmark owns its layout and styles locally; shared appearance does not move local datasets, evaluations, or capture evidence between apps.
+
 Sibambo Benchmark is a standalone SvelteKit research app for importing model artifacts, recording rendering observations, and comparing saved runs. Use it to organize controlled research. Its records do not certify exporter fidelity, model completeness, or universal performance.
 
 **E4 status:** **candidate_pending_cross_model_validation**.
