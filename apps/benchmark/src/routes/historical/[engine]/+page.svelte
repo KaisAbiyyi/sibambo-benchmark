@@ -8,8 +8,9 @@
 	import type { HistoricalEngine } from '$lib/research/historical-import';
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
+	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import { readBoundedJsonText } from '@sibambo/provenance';
-	import { PreparedSceneViewport, type ViewMode } from '@sibambo/viewport';
+	import type { PreparedSceneViewport, ViewMode } from '@sibambo/viewport';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
@@ -83,7 +84,9 @@
 		const previousMount = pendingViewportMount;
 		if (previousMount) await previousMount.catch(() => null);
 		if (request !== generation || !viewportHost) return null;
-		const mount = PreparedSceneViewport.mount(viewportHost, input).then((nextViewport) => {
+		const { PreparedSceneViewport: Viewport } = await import('@sibambo/viewport');
+		if (request !== generation || !viewportHost) return null;
+		const mount = Viewport.mount(viewportHost, input).then((nextViewport) => {
 			if (request !== generation) {
 				nextViewport.dispose();
 				if (loadSnapshot !== null || request < generation) {
@@ -216,13 +219,28 @@
 		<label class="visually-hidden">Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
 		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
-		{#if result}<span class="divider"></span><button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Change sidecar</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'No sidecar selected'}</span><button class="primary" type="button" onclick={loadModel} disabled={busy || !sourceFile || !sidecarFile || !engine}>{busy ? 'Verifying…' : 'Verify and load'}</button><button type="button" onclick={() => viewport?.fit()}>Fit</button><button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button><label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label><button type="button" onclick={saveObservation} disabled={!ready}>Capture and save</button><button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>{/if}
+		{#if result}
+			<button type="button" class="primary mobile-primary-action" onclick={saveObservation} disabled={!ready}>Capture and save</button>
+			<button type="button" class="mobile-fit-action" onclick={() => viewport?.fit()}>Fit</button>
+			<details use:responsiveToolbar class="toolbar-more">
+				<summary>More controls</summary>
+				<div class="toolbar-more-content">
+					<span class="divider"></span>
+					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
+					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Change sidecar</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'No sidecar selected'}</span>
+					<button class="primary" type="button" onclick={loadModel} disabled={busy || !sourceFile || !sidecarFile || !engine}>{busy ? 'Verifying…' : 'Verify and load'}</button>
+					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
+					<label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label>
+					<button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>
+				</div>
+			</details>
+		{/if}
 	</section>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if !engine}<p class="error" role="alert">Choose a registered historical engine route (E1, E2, or E3).</p>
 	{:else if result && run}
 		<section class="run-bar"><strong>{run.modelId}</strong><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span><span>{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'}</span><span>{saved ? 'Saved locally' : 'Not saved'}</span><a href="/">Open the dataset →</a></section>
-		<div class="workspace"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><aside><h1>{engineNames[engine]} rendering observation</h1><p>Historical geometry is admitted from a hash-bound sidecar and parsed by this app's worker. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha}</dd><dt>App build</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></aside></div>
+		<div class="workspace"><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch controls: one finger rotates · two fingers pan and zoom.</p></div><aside><h1>{engineNames[engine]} rendering observation</h1><p>Historical geometry is admitted from a hash-bound sidecar and parsed by this app's worker. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha}</dd><dt>App build</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></aside></div>
 	{:else}
 		<div class="empty-workspace">
 			<section class="empty viewport" aria-labelledby="historical-empty-title">

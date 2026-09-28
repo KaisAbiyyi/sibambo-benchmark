@@ -76,6 +76,47 @@ for (const engine of ['e1', 'e2', 'e3'] as const) {
 	});
 }
 
+test('mobile historical capture keeps its engine, save action, and viewport controls reachable', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	for (const engine of ['e1', 'e2', 'e3'] as const) {
+		const bytes = Buffer.from(bytesFor(engine));
+		const config = historical[engine];
+		const modelId = `mobile-${engine}-controls`;
+		const provenance = {
+			schema: 'sibambo-research-provenance-v1', engine,
+			artifact: { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength, format: config.format, profile: config.profile },
+			producer: { label: 'Synthetic mobile fixture — not an exporter capture', commitSha: config.producerCommit },
+			model: { id: modelId },
+			capture: { id: `${modelId}-capture`, exportedAt: '2026-09-28T00:00:00Z', evidence: 'Generated structural test fixture; not an exporter capture.', method: 'operator-attested' }
+		};
+		await page.goto(`/historical/${engine}`);
+		const engineSelect = page.getByLabel('Historical engine');
+		const engineBox = await engineSelect.boundingBox();
+		expect(engineBox?.height).toBeGreaterThanOrEqual(44);
+		await page.getByLabel('Artifact').setInputFiles({ name: config.fileName, mimeType: 'application/octet-stream', buffer: bytes });
+		await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${engine}-mobile.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
+		await page.getByRole('button', { name: 'Verify and load' }).click();
+		await expect(page.locator('.run-bar')).toContainText(modelId, { timeout: 30000 });
+		await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
+		await expect(page.getByText('Touch controls: one finger rotates · two fingers pan and zoom.')).toBeVisible();
+		for (const label of ['Capture and save', 'Fit']) {
+			const control = page.getByRole('button', { name: label, exact: true });
+			const box = await control.boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+		}
+		const more = page.locator('.toolbar-more');
+		await more.locator(':scope > summary').click();
+		for (const label of ['Top', 'Front', 'Iso', 'Download JSON', 'Unload']) {
+			const control = more.getByRole('button', { name: label, exact: true });
+			await expect(control).toBeVisible();
+			const box = await control.boundingBox();
+			expect(box?.height).toBeGreaterThanOrEqual(44);
+		}
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(overflow).toBeLessThanOrEqual(1);
+	}
+});
+
 test('historical import keeps its loaded model when the provenance sidecar exceeds its JSON budget', async ({ page }) => {
 	const engine = 'e1';
 	const config = historical[engine];

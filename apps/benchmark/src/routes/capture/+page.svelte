@@ -4,10 +4,11 @@
 	import { loadE4InWorker } from '$lib/research/e4-worker-client';
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
+	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	import type { BenchmarkRun, RendererEvidence, ResearchProvenance } from '$lib/research/types';
-	import { PreparedSceneViewport, type ViewMode, type ViewportPick } from '@sibambo/viewport';
+	import type { PreparedSceneViewport, ViewMode, ViewportPick } from '@sibambo/viewport';
 	import type { AdaptedBomcResult } from '@sibambo/e4-import';
 
 	const build = __SIBAMBO_APP_BUILD__;
@@ -87,7 +88,9 @@
 		const previousMount = pendingViewportMount;
 		if (previousMount) await previousMount.catch(() => null);
 		if (request !== generation || !viewportHost) return null;
-		const mount = PreparedSceneViewport.mount(viewportHost, input).then((nextViewport) => {
+		const { PreparedSceneViewport: Viewport } = await import('@sibambo/viewport');
+		if (request !== generation || !viewportHost) return null;
+		const mount = Viewport.mount(viewportHost, input).then((nextViewport) => {
 			if (request !== generation) {
 				nextViewport.dispose();
 				return null;
@@ -288,13 +291,28 @@
 		<label class="visually-hidden">BOMC 1.2 file<input bind:this={sourceInput} type="file" accept=".bomc,application/octet-stream" onchange={stageSource} /></label>
 		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
-		{#if result}<span class="divider"></span><button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Change sidecar</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'No sidecar selected'}</span><button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile || !sidecarFile}>{busy ? 'Verifying…' : 'Verify and load'}</button><button type="button" onclick={() => viewport?.fit()}>Fit</button><button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button><label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label><button type="button" onclick={saveObservation} disabled={!ready}>Capture and save</button><button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>{/if}
+		{#if result}
+			<button type="button" class="primary mobile-primary-action" onclick={saveObservation} disabled={!ready}>Capture and save</button>
+			<button type="button" class="mobile-fit-action" onclick={() => viewport?.fit()}>Fit</button>
+			<details use:responsiveToolbar class="toolbar-more">
+				<summary>More controls</summary>
+				<div class="toolbar-more-content">
+					<span class="divider"></span>
+					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
+					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Change sidecar</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'No sidecar selected'}</span>
+					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile || !sidecarFile}>{busy ? 'Verifying…' : 'Verify and load'}</button>
+					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
+					<label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label>
+					<button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>
+				</div>
+			</details>
+		{/if}
 	</section>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if result && run}
 		<section class="run-bar"><strong>{provenance?.model.id}</strong><span>{run.profile.toUpperCase()} · E4 · {result.diagnostics.version}</span><span>{result.counts.faces.toLocaleString()} faces · {result.counts.instances.toLocaleString()} instances · {result.counts.meshes.toLocaleString()} meshes</span><span class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'}</span><span>{saved ? 'Saved locally' : 'Not saved'}</span><a href={`/?run=${encodeURIComponent(run.id)}`}>Evaluate this run →</a></section>
-		<div class="workspace"><div class="viewport" bind:this={viewportHost} aria-label="Benchmark model viewport"></div><aside><h1>Rendering observation</h1><p>Record a separate run after the first frame and requested textures settle. Importing a file alone does not create a saved run.</p><p class="limitations">E4 is a research candidate pending cross-model validation. An admitted artifact or saved observation does not certify exporter parity.</p><dl><dt>Artifact SHA-256</dt><dd>{artifactSha256}</dd><dt>Consumer fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Producer record</dt><dd>{provenance?.producer.label} · {provenance?.capture.method}</dd><dt>Source model hash</dt><dd>{provenance?.model.sourceSha256 ?? 'Unavailable'}</dd><dt>Source edges</dt><dd>{result.preparedRuntimeScene.edgeSets?.length ?? 0} sets · {result.preparedRuntimeScene.solidEdgeSets?.length ?? 0} Solid sets</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textures} references</dd></dl>{#if picked}<section class="pick"><h2>Picked source geometry</h2><dl><dt>Mesh / definition</dt><dd>{picked.sourceMeshIndex} / {picked.definitionIndex}</dd><dt>Occurrence</dt><dd>{picked.occurrenceHandle ?? picked.occurrenceIndex ?? 'Unavailable'}</dd><dt>Source face</dt><dd>{picked.sourceFaceIndex ?? 'Unavailable'}</dd></dl></section>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify({ encodingContract: result.encodingContract, timings: result.diagnostics.timings, coverage: result.diagnostics.coverage, occurrences: result.diagnostics.occurrences }, null, 2)}</pre></details></aside></div>
+		<div class="workspace"><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Benchmark model viewport"></div><p class="touch-hint">Touch controls: one finger rotates · two fingers pan and zoom.</p></div><aside><h1>Rendering observation</h1><p>Record a separate run after the first frame and requested textures settle. Importing a file alone does not create a saved run.</p><p class="limitations">E4 is a research candidate pending cross-model validation. An admitted artifact or saved observation does not certify exporter parity.</p><dl><dt>Artifact SHA-256</dt><dd>{artifactSha256}</dd><dt>Consumer fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Producer record</dt><dd>{provenance?.producer.label} · {provenance?.capture.method}</dd><dt>Source model hash</dt><dd>{provenance?.model.sourceSha256 ?? 'Unavailable'}</dd><dt>Source edges</dt><dd>{result.preparedRuntimeScene.edgeSets?.length ?? 0} sets · {result.preparedRuntimeScene.solidEdgeSets?.length ?? 0} Solid sets</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textures} references</dd></dl>{#if picked}<section class="pick"><h2>Picked source geometry</h2><dl><dt>Mesh / definition</dt><dd>{picked.sourceMeshIndex} / {picked.definitionIndex}</dd><dt>Occurrence</dt><dd>{picked.occurrenceHandle ?? picked.occurrenceIndex ?? 'Unavailable'}</dd><dt>Source face</dt><dd>{picked.sourceFaceIndex ?? 'Unavailable'}</dd></dl></section>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify({ encodingContract: result.encodingContract, timings: result.diagnostics.timings, coverage: result.diagnostics.coverage, occurrences: result.diagnostics.occurrences }, null, 2)}</pre></details></aside></div>
 	{:else}
 		<div class="empty-workspace">
 			<section class="empty viewport" aria-labelledby="capture-empty-title">

@@ -47,6 +47,17 @@
 	</nav>
 
 	<div class="header-actions">
+		<details class="mobile-app-menu">
+			<summary>Apps</summary>
+			<div class="mobile-app-menu-panel">
+				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace</a>
+				<a href="https://sibambo-editor.vercel.app/">Editor workspace</a>
+				<details class="mobile-build-details">
+					<summary>Build information</summary>
+					<output aria-label="Build fingerprint">{build.sourceSha256}</output>
+				</details>
+			</div>
+		</details>
 		<button class="theme-toggle" type="button" aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'} title={darkMode ? 'Light mode' : 'Dark mode'} onclick={toggleTheme}>
 			{#if darkMode}
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></svg>
@@ -60,3 +71,9 @@
 		</details>
 	</div>
 </header>
+
+<nav class="mobile-routebar" aria-label="Benchmark mobile navigation">
+	<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
+	<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
+	<a href="/historical/e1" aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
+</nav>

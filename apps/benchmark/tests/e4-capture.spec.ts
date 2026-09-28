@@ -5,7 +5,7 @@ import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
 import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
 import { delayViewportMount, releaseViewportAdapter, viewportAdapterRequestCount, waitForViewportMount } from './helpers/delayed-viewport-mount';
 
-async function loadTinyE4(page: Page, modelId: string) {
+async function loadTinyE4(page: Page, modelId: string, navigate = true) {
 	const bytes = Buffer.from(makeTinyBomc12());
 	const artifactSha256 = createHash('sha256').update(bytes).digest('hex');
 	const provenance = {
@@ -15,13 +15,43 @@ async function loadTinyE4(page: Page, modelId: string) {
 		model: { id: modelId },
 		capture: { id: `${modelId}-capture`, exportedAt: new Date().toISOString(), evidence: 'Generated structural test fixture; not an exporter capture.', method: 'operator-attested' }
 	};
-	await page.goto('/capture');
+	if (navigate) await page.goto('/capture');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: `${modelId}.bomc`, mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${modelId}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
 	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.locator('.run-bar strong')).toHaveText(modelId, { timeout: 30000 });
 	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
 }
+
+test('mobile E4 capture keeps the primary save and viewport recovery controls in reach', async ({ page }) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto('/capture');
+	const initialChunks = await page.evaluate(() => performance.getEntriesByType('resource')
+		.filter((resource) => resource.name.includes('/_app/immutable/chunks/') && resource.name.endsWith('.js'))
+		.map((resource) => resource.name));
+	await loadTinyE4(page, 'mobile-e4-controls', false);
+	const loadedViewportChunks = await page.evaluate((initial) => performance.getEntriesByType('resource')
+		.filter((resource) => resource.name.includes('/_app/immutable/chunks/') && resource.name.endsWith('.js'))
+		.filter((resource) => !initial.includes(resource.name))
+		.map((resource) => resource.name), initialChunks);
+	expect(loadedViewportChunks.length, 'the viewport code should load only after the artifact is admitted').toBeGreaterThan(0);
+	await expect(page.getByText('Touch controls: one finger rotates · two fingers pan and zoom.')).toBeVisible();
+	for (const label of ['Capture and save', 'Fit']) {
+		const control = page.getByRole('button', { name: label, exact: true });
+		const box = await control.boundingBox();
+		expect(box?.height).toBeGreaterThanOrEqual(44);
+	}
+	const more = page.locator('.toolbar-more');
+	await more.locator(':scope > summary').click();
+	for (const label of ['Top', 'Front', 'Iso', 'Download JSON', 'Unload']) {
+		const control = more.getByRole('button', { name: label, exact: true });
+		await expect(control).toBeVisible();
+		const box = await control.boundingBox();
+		expect(box?.height).toBeGreaterThanOrEqual(44);
+	}
+	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+	expect(overflow).toBeLessThanOrEqual(1);
+});
 
 async function downloadObservation(page: Page) {
 	const pending = page.waitForEvent('download');

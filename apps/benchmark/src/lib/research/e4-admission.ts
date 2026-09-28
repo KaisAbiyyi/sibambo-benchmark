@@ -1,4 +1,4 @@
-import { isBomcBuffer } from '@sibambo/e4-import';
+import { isBomcBuffer } from '@sibambo/e4-import/container';
 import { sha256, validateProvenance } from '@sibambo/provenance';
 import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
 import type { ResearchProvenance } from '@sibambo/contracts';
