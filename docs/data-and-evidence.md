@@ -12,7 +12,7 @@ File-only means the selected bytes passed the app's local format and safety chec
 
 ## Input resource limits
 
-Selected model artifacts are capped at 256 MiB. The E4 importer also applies bounded section decoding and count, geometry, and work checks. These parser caps are provisional pending cross-model corpus validation. Selected provenance JSON is read through a byte-bounded helper before parsing. CleanPKG applies entry-count and per-entry and aggregate expansion limits while decompressing: it counts actual emitted bytes and stops the stream with a fail-fast error when a bound is crossed. These format-specific controls do not establish that arbitrary input is safe to process.
+E4 BOMC import has no fixed app-level file-size, section, record, geometry, or render-work cutoff. It validates encoded structure, declared lengths, checksums, and references. Historical model imports retain their 256 MiB input cap. Selected provenance JSON is read through a byte-bounded helper before parsing. CleanPKG applies entry-count and per-entry and aggregate expansion limits while decompressing: it counts actual emitted bytes and stops the stream when a bound is crossed. Benchmark dataset JSON and browser persistence also keep their separate limits. These checks do not establish producer identity.
 
 These imports run in the user's browser. A worker can be cancelled, but cancellation does not replace parser bounds or make every malformed input safe to process. Provenance and format checks do not authenticate the producer or guarantee safe parsing.
 
