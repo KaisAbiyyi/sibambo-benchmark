@@ -11,7 +11,7 @@
 	import { createRunObservation } from '$lib/research/observations';
 	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import { readBoundedJsonText } from '@sibambo/provenance';
-	import type { PreparedSceneViewport, ViewMode } from '@sibambo/viewport';
+	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode } from '@sibambo/viewport';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
@@ -32,6 +32,8 @@
 	let busy = $state(false);
 	let ready = $state(false);
 	let saved = $state(false);
+	let faceStyle = $state<FaceStyle>('shaded-textures');
+	let viewEffects = $state<ViewEffects>({ xray: false, ambientOcclusion: false });
 	let viewMode = $state<ViewMode>('solid');
 	let loadStatus = $state('Choose one artifact file to begin.');
 	let error = $state('');
@@ -228,7 +230,7 @@
 			buildStartedAt = performance.now();
 			const nextViewport = await mountViewport(request, { scene: imported.preparedRuntimeScene, appearance: imported.appearance }, previousState);
 			if (!nextViewport) return;
-			nextViewport.setViewMode(viewMode);
+			nextViewport.setDisplayState({ faceStyle, effects: viewEffects });
 			const previousViewport = loadSnapshot?.viewport;
 			viewport = nextViewport;
 			if (run) armViewportReadiness(nextViewport, run.id, loadStartedAt, buildStartedAt);
@@ -241,7 +243,16 @@
 			}
 		} finally { if (request === generation) { busy = false; loadSnapshot = null; } }
 	}
-	function setMode(mode: ViewMode) { viewMode = mode; viewport?.setViewMode(mode); }
+	function applyDisplayState(nextFaceStyle: FaceStyle = faceStyle, nextEffects: ViewEffects = viewEffects) {
+		faceStyle = nextFaceStyle;
+		viewEffects = { ...nextEffects };
+		viewMode = legacyViewModeFromDisplayState({ faceStyle, effects: viewEffects });
+		viewport?.setDisplayState({ faceStyle, effects: viewEffects });
+	}
+	function setFaceStyle(style: FaceStyle) { applyDisplayState(style, viewEffects); }
+	function toggleXray(event: Event) {
+		applyDisplayState(faceStyle, { ...viewEffects, xray: (event.currentTarget as HTMLInputElement).checked });
+	}
 	function saveObservation() {
 		if (!run || run.status !== 'ready' || !run.renderer?.ready || !viewport) return;
 		const observation = createRunObservation(run, viewport.captureWithObservation());
@@ -296,7 +307,8 @@
 					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
 					<button class="primary" type="button" onclick={loadModel} disabled={busy || !sourceFile || !engine}>{busy ? 'Checking…' : 'Open model file'}</button>
 					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
-					<label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label>
+					<label>Face style<select aria-label="Face style" value={faceStyle} onchange={(event) => setFaceStyle((event.currentTarget as HTMLSelectElement).value as FaceStyle)}><option value="wireframe">Wireframe</option><option value="hidden-line">Hidden Line</option><option value="shaded">Shaded</option><option value="shaded-textures">Shaded With Textures</option><option value="monochrome">Monochrome</option><option value="photoreal">Photoreal (fallback)</option></select></label>
+					<label class="effect-toggle"><input type="checkbox" checked={viewEffects.xray} onchange={toggleXray} />X-Ray</label>
 					<button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>
 				</div>
 			</details>
