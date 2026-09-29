@@ -5,7 +5,7 @@ export type HistoricalWorkerProgress = LoadProgress<'reading' | 'decoding' | 'ge
 type WorkerReply = { type: 'progress'; id: number; progress: HistoricalWorkerProgress } | { type: 'complete'; id: number; result: HistoricalImportedModel } | { type: 'error' | 'cancelled'; id: number; error?: string };
 let nextId = 0;
 
-export function loadHistoricalInWorker(buffer: ArrayBuffer, engine: HistoricalEngine, profile: HistoricalProfile | undefined, sourceName: string, signal?: AbortSignal, onProgress?: (progress: HistoricalWorkerProgress) => void): Promise<HistoricalImportedModel> {
+export function loadHistoricalInWorker(buffer: ArrayBuffer, engine: HistoricalEngine, profile: HistoricalProfile, sourceName: string, signal?: AbortSignal, onProgress?: (progress: HistoricalWorkerProgress) => void): Promise<HistoricalImportedModel> {
 	return new Promise((resolve, reject) => {
 		const id = ++nextId;
 		const worker = new Worker(new URL('./historical-import.worker.ts', import.meta.url), { type: 'module' });

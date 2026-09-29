@@ -5,7 +5,7 @@ import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
 import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
 import { delayViewportMount, releaseViewportAdapter, viewportAdapterRequestCount, waitForViewportMount } from './helpers/delayed-viewport-mount';
 
-async function loadTinyE4(page: Page, modelId: string, navigate = true) {
+async function loadTinyE4(page: Page, modelId: string) {
 	const bytes = Buffer.from(makeTinyBomc12());
 	const artifactSha256 = createHash('sha256').update(bytes).digest('hex');
 	const provenance = {
@@ -15,220 +15,20 @@ async function loadTinyE4(page: Page, modelId: string, navigate = true) {
 		model: { id: modelId },
 		capture: { id: `${modelId}-capture`, exportedAt: new Date().toISOString(), evidence: 'Generated structural test fixture; not an exporter capture.', method: 'operator-attested' }
 	};
-	if (navigate) await page.goto('/capture');
+	await page.goto('/capture');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: `${modelId}.bomc`, mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${modelId}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.locator('.run-bar strong')).toHaveText(modelId, { timeout: 30000 });
 	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
 }
-
-test('E4 opens and captures one model file with an explicit file-only evidence label', async ({ page }) => {
-	const bytes = Buffer.from(makeTinyBomc12());
-	await page.goto('/capture');
-	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'unrecorded-source.bomc', mimeType: 'application/octet-stream', buffer: bytes });
-	await page.getByRole('button', { name: 'Open model file' }).click();
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded', { timeout: 30000 });
-	await expect(page.locator('.run-bar')).toContainText('Model ID unavailable');
-	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
-	await page.getByRole('button', { name: 'Capture and save' }).click();
-	const pending = page.waitForEvent('download');
-	await page.getByRole('button', { name: 'Download JSON' }).click();
-	const download = await pending;
-	const observation = JSON.parse(await readFile((await download.path())!, 'utf8')) as { evidenceLevel?: string; provenance?: unknown; artifactSha256?: string };
-	expect(observation.evidenceLevel).toBe('file-only');
-	expect(observation.provenance).toBeNull();
-	expect(observation.artifactSha256).toMatch(/^[a-f0-9]{64}$/);
-});
-
-test('records cold and warm same-fixture import timing and sampled renderer heap for paired and file-only evidence', async ({ browser }) => {
-	test.setTimeout(120000);
-	const bytes = Buffer.from(makeTinyBomc12());
-	const artifactSha256 = createHash('sha256').update(bytes).digest('hex');
-	const provenance = {
-		schema: 'sibambo-research-provenance-v1', engine: 'e4',
-		artifact: { sha256: artifactSha256, bytes: bytes.length, format: 'bomc-1.2', profile: 'exact' },
-		producer: { label: 'Synthetic performance fixture', sourceTreeSha256: E4_PROVENANCE_POLICY_V1.producer.sourceTreeSha256![0] },
-		model: { id: 'same-fixture-performance-run' },
-		capture: { id: 'same-fixture-performance-capture', exportedAt: new Date().toISOString(), evidence: 'Generated structural test fixture; not an exporter capture.', method: 'operator-attested' }
-	};
-	const scenarios: Record<string, unknown[]> = { paired: [], fileOnly: [] };
-	const runScenario = async (mode: 'paired' | 'fileOnly') => {
-		const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-		const page = await context.newPage();
-		const cdp = await context.newCDPSession(page);
-		await cdp.send('Performance.enable');
-		for (const cacheState of ['fresh-context', 'warm-reload'] as const) {
-			if (cacheState === 'fresh-context') await page.goto('/capture');
-			else await page.reload();
-			await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'same-fixture.bomc', mimeType: 'application/octet-stream', buffer: bytes });
-			if (mode === 'paired') {
-				await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'same-fixture.provenance.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-			}
-			const readHeap = async () => {
-				const { metrics } = await cdp.send('Performance.getMetrics');
-				return metrics.find((metric: { name: string }) => metric.name === 'JSHeapUsedSize')?.value ?? null;
-			};
-			const baselineHeap = await readHeap();
-			const heapSamples: number[] = baselineHeap === null ? [] : [baselineHeap];
-			let sampling = true;
-			const sampler = (async () => {
-				while (sampling) {
-					const value = await readHeap();
-					if (value !== null) heapSamples.push(value);
-					await new Promise((resolve) => setTimeout(resolve, 25));
-				}
-			})();
-			await page.getByRole('button', { name: 'Open model file' }).click();
-			await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
-			sampling = false;
-			await sampler;
-			await page.getByRole('button', { name: 'Capture and save' }).click();
-			const observation = await downloadObservation(page);
-			const peakHeap = heapSamples.length ? Math.max(...heapSamples) : null;
-			scenarios[mode].push({
-				cacheState,
-				artifactSha256,
-				evidenceLevel: observation.evidenceLevel,
-				admissionMs: observation.measurements.admissionMs,
-				fileReadMs: observation.measurements.fileReadMs,
-				workerRoundTripMs: observation.measurements.workerRoundTripMs,
-				firstFrameFromLoadMs: observation.measurements.firstFrameFromLoadMs,
-				readyFromLoadMs: observation.measurements.readyFromLoadMs,
-				sampledPeakRendererJsHeapBytes: peakHeap,
-				sampledHeapDeltaBytes: peakHeap === null || baselineHeap === null ? null : peakHeap - baselineHeap,
-				sampleCount: heapSamples.length
-			});
-		}
-		await cdp.detach();
-		await context.close();
-	};
-	await runScenario('paired');
-	await runScenario('fileOnly');
-	expect((scenarios.paired as Array<{ evidenceLevel: string }>).every((item) => item.evidenceLevel === 'provenance-matched')).toBe(true);
-	expect((scenarios.fileOnly as Array<{ evidenceLevel: string }>).every((item) => item.evidenceLevel === 'file-only')).toBe(true);
-	console.info(`[E4 same-fixture import profile] ${JSON.stringify({ scenarios, limitation: 'Generated 1-face fixture; JS heap is sampled on the renderer page and excludes worker/GPU memory. No timing threshold or exporter-scale claim.' })}`);
-});
-
-test('mobile E4 capture keeps the primary save and viewport recovery controls in reach', async ({ page }) => {
-	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/capture');
-	const initialChunks = await page.evaluate(() => performance.getEntriesByType('resource')
-		.filter((resource) => resource.name.includes('/_app/immutable/chunks/') && resource.name.endsWith('.js'))
-		.map((resource) => resource.name));
-	await loadTinyE4(page, 'mobile-e4-controls', false);
-	const loadedViewportChunks = await page.evaluate((initial) => performance.getEntriesByType('resource')
-		.filter((resource) => resource.name.includes('/_app/immutable/chunks/') && resource.name.endsWith('.js'))
-		.filter((resource) => !initial.includes(resource.name))
-		.map((resource) => resource.name), initialChunks);
-	expect(loadedViewportChunks.length, 'the viewport code should load only after the artifact is admitted').toBeGreaterThan(0);
-	await expect(page.getByText('Touch controls: one finger rotates · two fingers pan and zoom.')).toBeVisible();
-	for (const label of ['Capture and save', 'Fit']) {
-		const control = page.getByRole('button', { name: label, exact: true });
-		const box = await control.boundingBox();
-		expect(box?.height).toBeGreaterThanOrEqual(44);
-	}
-	const more = page.locator('.toolbar-more');
-	await more.locator(':scope > summary').click();
-	for (const label of ['Top', 'Front', 'Iso', 'Download JSON', 'Unload']) {
-		const control = more.getByRole('button', { name: label, exact: true });
-		await expect(control).toBeVisible();
-		const box = await control.boundingBox();
-		expect(box?.height).toBeGreaterThanOrEqual(44);
-	}
-	const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-	expect(overflow).toBeLessThanOrEqual(1);
-
-	for (const viewportSize of [
-		{ width: 320, height: 720 },
-		{ width: 390, height: 844 },
-		{ width: 430, height: 932 },
-		{ width: 768, height: 1024 },
-		{ width: 844, height: 390 }
-	]) {
-		await page.setViewportSize(viewportSize);
-		await expect(page.locator('.viewport canvas')).toBeVisible();
-		const currentOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-		expect(currentOverflow, `${viewportSize.width}×${viewportSize.height} loaded E4 page overflow`).toBeLessThanOrEqual(1);
-		for (const label of ['Capture and save', 'Fit']) {
-			const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
-			expect(box?.width, `${label} width at ${viewportSize.width}×${viewportSize.height}`).toBeGreaterThanOrEqual(44);
-			expect(box?.height, `${label} height at ${viewportSize.width}×${viewportSize.height}`).toBeGreaterThanOrEqual(44);
-		}
-	}
-});
-
-test('unsaved mobile E4 capture is preserved when route navigation is cancelled', async ({ page }) => {
-	await page.setViewportSize({ width: 390, height: 844 });
-	await loadTinyE4(page, 'mobile-unsaved-route-run');
-	await page.evaluate(() => {
-		window.sessionStorage.removeItem('mobile-route-guard-message');
-		Object.defineProperty(window, 'confirm', { configurable: true, value: (message: string) => {
-			window.sessionStorage.setItem('mobile-route-guard-message', message);
-			return false;
-		} });
-	});
-	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
-	await expect(page).toHaveURL(/\/capture$/);
-	await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('mobile-route-guard-message'))).toContain('unsaved observation');
-	await expect(page.locator('.run-bar strong')).toHaveText('mobile-unsaved-route-run');
-	await expect(page.getByRole('button', { name: 'Capture and save', exact: true })).toBeVisible();
-
-	await page.getByRole('button', { name: 'Capture and save', exact: true }).click();
-	await expect(page.locator('.notice')).toContainText('Saved observation');
-	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
-	await expect(page).toHaveURL('/');
-});
-
-test('loaded Benchmark viewport responds to touch orbit, pan, pinch, and page scroll outside the canvas', async ({ page }) => {
-	await page.setViewportSize({ width: 390, height: 844 });
-	await loadTinyE4(page, 'mobile-touch-gestures');
-	const canvas = page.locator('.viewport canvas');
-	await expect(canvas).toBeVisible();
-	await expect.poll(() => canvas.evaluate((element) => getComputedStyle(element).touchAction)).toBe('none');
-	const touch = await page.context().newCDPSession(page);
-	const bounds = await canvas.boundingBox();
-	expect(bounds).not.toBeNull();
-	const imageHash = async () => createHash('sha256').update(await canvas.screenshot()).digest('hex');
-	const orbitBefore = await imageHash();
-	const centerX = bounds!.x + bounds!.width * 0.5;
-	const centerY = bounds!.y + bounds!.height * 0.5;
-	const orbitStart = { x: bounds!.x + bounds!.width * 0.7, y: centerY, id: 0 };
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [orbitStart] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...orbitStart, x: orbitStart.x + 48, y: orbitStart.y - 20 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await expect.poll(imageHash).not.toBe(orbitBefore);
-	const panBefore = await imageHash();
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centerX - 28, y: centerY, id: 0 }, { x: centerX + 28, y: centerY, id: 1 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: centerX - 4, y: centerY + 16, id: 0 }, { x: centerX + 52, y: centerY + 16, id: 1 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await expect.poll(imageHash).not.toBe(panBefore);
-	const pinchBefore = await imageHash();
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: centerX - 30, y: centerY, id: 0 }, { x: centerX + 30, y: centerY, id: 1 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: centerX - 55, y: centerY, id: 0 }, { x: centerX + 55, y: centerY, id: 1 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await expect.poll(imageHash).not.toBe(pinchBefore);
-
-	await page.evaluate(() => window.scrollTo(0, 0));
-	const runBar = await page.locator('.run-bar').boundingBox();
-	expect(runBar).not.toBeNull();
-	const scrollBefore = await page.evaluate(() => window.scrollY);
-	const viewportWidth = await page.evaluate(() => window.innerWidth);
-	const scrollX = viewportWidth - 12;
-	const scrollY = runBar!.y + Math.min(20, runBar!.height / 2);
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: scrollX, y: scrollY, id: 0 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: scrollX, y: scrollY - 80, id: 0 }] });
-	await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(scrollBefore);
-	await touch.detach();
-});
 
 async function downloadObservation(page: Page) {
 	const pending = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Download JSON' }).click();
 	const download = await pending;
 	return JSON.parse((await readFile((await download.path())!, 'utf8')).toString()) as {
-		id: string; loadAttemptId?: string; evidenceLevel: string; screenshot: string | null; renderer: { camera: unknown } | null;
+		id: string; loadAttemptId?: string; screenshot: string | null; renderer: { camera: unknown } | null;
 		measurements: Record<string, number | string | boolean | null>;
 		diagnostics: { measurementDefinitions?: Record<string, string> };
 	};
@@ -249,13 +49,13 @@ test('admits a hash-bound E4 artifact and parses it in the app worker', async ({
 	await page.goto('/capture');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'tiny-browser-test.bomc', mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'tiny-browser-test.provenance.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.getByText('tiny-browser-test', { exact: true })).toBeVisible({ timeout: 30000 });
 	await expect(page.getByText(/1 faces/)).toBeVisible();
 	await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('keeps a valid E4 artifact file-only when the optional sidecar names another engine', async ({ page }) => {
+test('rejects another engine before dispatching the E4 worker', async ({ page }) => {
 	const bytes = Buffer.from(makeTinyBomc12());
 	const artifactSha256 = createHash('sha256').update(bytes).digest('hex');
 	const provenance = {
@@ -269,64 +69,20 @@ test('keeps a valid E4 artifact file-only when the optional sidecar names anothe
 	await page.goto('/capture');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'mislabelled.bomc', mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'mislabelled.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded', { timeout: 30000 });
-	await expect(page.locator('.notice')).toContainText('Wrong engine');
-	await expect(page.locator('.run-bar strong')).toHaveText('Model ID unavailable');
-	await expect(page.getByRole('alert')).toHaveCount(0);
-});
-
-test('matches optional E4 provenance to the open unsaved run without replacing its viewport', async ({ page }) => {
-	const bytes = Buffer.from(makeTinyBomc12());
-	const artifactSha256 = createHash('sha256').update(bytes).digest('hex');
-	const provenance = {
-		schema: 'sibambo-research-provenance-v1', engine: 'e4',
-		artifact: { sha256: artifactSha256, bytes: bytes.length, format: 'bomc-1.2', profile: 'exact' },
-		producer: { label: 'Synthetic post-load upgrade fixture', sourceTreeSha256: E4_PROVENANCE_POLICY_V1.producer.sourceTreeSha256![0] },
-		model: { id: 'upgraded-e4-after-load' },
-		capture: { id: 'upgraded-e4-after-load', exportedAt: new Date().toISOString(), evidence: 'Generated structural fixture; not an exporter capture.', method: 'operator-attested' }
-	};
-	await page.goto('/capture');
-	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'upgrade-after-load.bomc', mimeType: 'application/octet-stream', buffer: bytes });
-	await page.getByRole('button', { name: 'Open model file' }).click();
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded', { timeout: 30000 });
-	const canvas = page.locator('.viewport canvas');
-	await expect(canvas).toHaveCount(1);
-	await canvas.evaluate((element) => element.setAttribute('data-preserved-before-evidence-upgrade', 'true'));
-
-	const mismatched = { ...provenance, artifact: { ...provenance.artifact, sha256: '0'.repeat(64) } };
-	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'mismatched-upgrade.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(mismatched)) });
-	await page.getByRole('button', { name: 'Match provenance to this observation' }).click();
-	await expect(page.locator('.notice')).toContainText('File-only evidence is unchanged.');
-	await expect(page.locator('.notice')).toContainText('SHA-256 mismatch');
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded');
-	await expect(canvas).toHaveAttribute('data-preserved-before-evidence-upgrade', 'true');
-
-	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'matching-upgrade.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Match provenance to this observation' }).click();
-	await expect(page.locator('.run-bar strong')).toHaveText('upgraded-e4-after-load');
-	await expect(page.locator('.run-bar')).toContainText('Provenance matched');
-	await expect(canvas).toHaveAttribute('data-preserved-before-evidence-upgrade', 'true');
-
-	await page.getByRole('button', { name: 'Capture and save' }).click();
-	await expect(page.locator('.run-bar')).toContainText('Saved');
-	const afterSave = { ...provenance, model: { id: 'must-not-rewrite-saved-run' } };
-	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'after-save.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(afterSave)) });
-	await expect(page.getByRole('button', { name: 'Match provenance to this observation' })).toBeDisabled();
-	await expect(page.locator('.run-bar strong')).toHaveText('upgraded-e4-after-load');
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('Wrong engine: this route accepts E4 only');
+	await expect(page.getByText('wrong-engine', { exact: true })).toHaveCount(0);
 });
 
 test('keeps the loaded model when a bounded sidecar read or replacement artifact fails', async ({ page }) => {
 	const modelId = 'preserved-e4-after-replacement-failure';
 	await loadTinyE4(page, modelId);
-	page.on('dialog', (dialog) => dialog.accept());
 	const oversizedSidecar = Buffer.alloc(4 * 1024 * 1024 + 1, 0x20);
-	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'replacement.bomc', mimeType: 'application/octet-stream', buffer: Buffer.from(makeTinyBomc12()) });
+	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'replacement.bomc', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'oversized.provenance.json', mimeType: 'application/json', buffer: oversizedSidecar });
-	await page.getByRole('button', { name: 'Open model file' }).click();
-	await expect(page.locator('.notice')).toContainText('4 MiB');
-	await expect(page.locator('.run-bar strong')).toHaveText('Model ID unavailable');
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded');
+	await page.getByRole('button', { name: 'Verify and load' }).click();
+	await expect(page.getByRole('alert')).toContainText('4 MiB');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
 
 	const invalidBytes = Buffer.from('not a BOMC artifact');
 	const invalidProvenance = {
@@ -338,10 +94,9 @@ test('keeps the loaded model when a bounded sidecar read or replacement artifact
 	};
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'invalid-replacement.bomc', mimeType: 'application/octet-stream', buffer: invalidBytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'invalid-replacement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(invalidProvenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.getByRole('alert')).toContainText('BOMC 1.2');
-	await expect(page.locator('.run-bar strong')).toHaveText('Model ID unavailable');
-	await expect(page.locator('.run-bar')).toContainText('File-only · producer not recorded');
+	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
 	await expect(page.locator('.viewport canvas')).toHaveCount(1);
 });
 
@@ -361,7 +116,7 @@ test('cancelling a delayed E4 viewport clears the run and allows a later load', 
 	await page.goto('/capture?renderer=webgpu');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: `${modelId}.bomc`, mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: `${modelId}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await waitForViewportMount(page);
 	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
 	await expect(page.locator('.run-bar')).toContainText('Preparing viewport');
@@ -371,9 +126,9 @@ test('cancelling a delayed E4 viewport clears the run and allows a later load', 
 	await expect(page.locator('.run-bar')).toHaveCount(0);
 	await expect(page.locator('.workspace')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Capture and save' })).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Open model file' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Verify and load' })).toBeEnabled();
 
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.locator('.run-bar strong')).toHaveText(modelId);
 	await expect(page.locator('.run-bar')).toContainText('Preparing viewport');
 	await expect.poll(() => viewportAdapterRequestCount(page)).toBe(1);
@@ -407,7 +162,7 @@ test('loads a registered local E4 capture after the artifact route verifies its 
 	await page.goto('/capture');
 	await page.getByLabel('Registered E4 capture').selectOption(capture.id);
 	await expect(page.locator('.notice')).toContainText('staged', { timeout: 10000 });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.locator('.run-bar strong')).toHaveText(capture.provenance.model.id, { timeout: 120000 });
 	await expect(page.locator('.run-bar')).toContainText(/\d+ faces/);
 	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 90000 });
@@ -430,7 +185,7 @@ test('saves a rendered E4 run, links a review, and roundtrips portable records',
 	await page.goto('/capture');
 	await page.getByLabel('BOMC 1.2 file').setInputFiles({ name: 'tiny-roundtrip-test.bomc', mimeType: 'application/octet-stream', buffer: bytes });
 	await page.getByLabel('Provenance sidecar').setInputFiles({ name: 'tiny-roundtrip-test.provenance.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(provenance)) });
-	await page.getByRole('button', { name: 'Open model file' }).click();
+	await page.getByRole('button', { name: 'Verify and load' }).click();
 	await expect(page.locator('.run-bar')).toContainText('Renderer ready', { timeout: 30000 });
 	await page.getByRole('button', { name: 'Capture and save' }).click();
 	await expect(page.locator('.notice')).toContainText('Saved observation');

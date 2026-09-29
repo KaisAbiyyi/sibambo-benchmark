@@ -5,34 +5,27 @@ import { bytesFor, provenanceFor } from './helpers/research-fixtures';
 const file = (bytes: Uint8Array) => new File([Uint8Array.from(bytes).buffer], 'sample.bomc', { type: 'application/octet-stream' });
 
 describe('Benchmark E4 admission', () => {
-	test('opens a valid BOMC 1.2 artifact as file-only without provenance JSON', async () => {
-		const admitted = await admitE4File(file(bytesFor('e4')));
-		expect(admitted.provenance).toBeNull();
-		expect(admitted.evidenceIssue).toBeNull();
-		expect(admitted.artifactSha256).toMatch(/^[a-f0-9]{64}$/);
-	});
-
-	test('upgrades to matched provenance only when the optional record matches the artifact', async () => {
+	test('requires provenance before accepting a BOMC 1.2 artifact', async () => {
 		const bytes = bytesFor('e4');
+		await expect(admitE4File(file(bytes), undefined)).rejects.toThrow(/Provenance required/);
 		const provenance = await provenanceFor('e4', bytes);
 		const admitted = await admitE4File(file(bytes), provenance);
 		expect(admitted.provenance).toEqual(provenance);
-		expect(admitted.evidenceIssue).toBeNull();
+		expect(admitted.artifactSha256).toMatch(/^[a-f0-9]{64}$/);
 	});
 
-	test('keeps a format-valid artifact file-only when the optional sidecar is malformed or mismatched', async () => {
+	test('rejects malformed or mismatched provenance instead of admitting a file-only run', async () => {
 		const bytes = bytesFor('e4');
+		const provenance = await provenanceFor('e4', bytes);
 		const wrongHash = await provenanceFor('e4', bytes);
 		wrongHash.artifact.sha256 = '0'.repeat(64);
-		const mismatch = await admitE4File(file(bytes), wrongHash);
-		expect(mismatch.provenance).toBeNull();
-		expect(mismatch.evidenceIssue).toMatch(/SHA-256/);
-		const malformed = await admitE4File(file(bytes), { schema: 'wrong' });
-		expect(malformed.provenance).toBeNull();
-		expect(malformed.evidenceIssue).toBeTruthy();
+		await expect(admitE4File(file(bytes), wrongHash)).rejects.toThrow(/SHA-256 mismatch/);
+		await expect(admitE4File(file(bytes), { schema: 'wrong' })).rejects.toThrow(/Provenance required/);
 	});
 
-	test('still rejects a legacy BOMC version without consulting provenance', async () => {
-		await expect(admitE4File(file(bytesFor('e4', 'legacyBomc')))).rejects.toThrow(/BOMC 1\.2 only/);
+	test('still rejects a legacy BOMC version after provenance matches', async () => {
+		const bytes = bytesFor('e4', 'legacyBomc');
+		const provenance = await provenanceFor('e4', bytes);
+		await expect(admitE4File(file(bytes), provenance)).rejects.toThrow(/BOMC 1\.2 only/);
 	});
 });

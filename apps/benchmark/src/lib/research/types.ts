@@ -26,8 +26,6 @@ export type BenchmarkRun = {
   profile: string;
   fileName: string;
   artifactSha256: string | null;
-  /** Explicit evidence label for new portable records; omitted only in legacy datasets. */
-  evidenceLevel?: 'file-only' | 'provenance-matched';
   createdAt: string;
   status: 'loading' | 'ready' | 'failed' | 'cancelled';
   provenance: ResearchProvenance | null;

@@ -139,8 +139,6 @@ describe('research dataset persistence', () => {
 		const runs = exportRunsCsv(current); const evaluations = exportEvaluationsCsv(current);
 		expect(runs).toContain("'=HYPERLINK(");
 		expect(runs).toContain('"N/A"');
-		expect(runs).toContain('"evidenceLevel"');
-		expect(runs).toContain('"file-only"');
 		expect(runs).toContain('firstFrameAtMs');
 		expect(runs).toContain('drawInstances');
 		expect(runs).toContain('rendererInitializationMs');
@@ -148,32 +146,6 @@ describe('research dataset persistence', () => {
 		expect(evaluations).toContain("'@SUM(A1:A2)");
 		expect(evaluations).toContain('"N/A"');
 		expect(evaluations).toContain('higher is better');
-	});
-
-	test('portable JSON labels file-only evidence and validates explicit labels against provenance', () => {
-		saveRun(run({ artifactSha256: 'a'.repeat(64) }));
-		const exported = JSON.parse(exportDatasetJson(loadDataset())) as ResearchDataset;
-		expect(exported.runs[0]?.provenance).toBeNull();
-		expect(exported.runs[0]?.evidenceLevel).toBe('file-only');
-		expect(() => importDataset(exportData([run({ evidenceLevel: 'provenance-matched' })]))).toThrow(/evidenceLevel/);
-	});
-
-	test('imports pre-label dataset records and merges their evidence-labelled portable copies', () => {
-		const legacyRun = run({ id: 'legacy-without-evidence-level', engine: 'e2', artifactSha256: 'a'.repeat(64) });
-		const legacyDataset = importDataset(exportData([legacyRun]));
-		expect(legacyDataset.runs).toHaveLength(1);
-		expect(legacyDataset.runs[0]?.evidenceLevel).toBeUndefined();
-		expect(legacyDataset.runs[0]?.provenance).toBeNull();
-
-		memory.clear();
-		saveRun(legacyRun);
-		const labeledCopy = JSON.parse(exportDatasetJson(loadDataset())) as ResearchDataset;
-		expect(labeledCopy.runs[0]?.evidenceLevel).toBe('file-only');
-		const merged = importDataset(JSON.stringify(labeledCopy));
-		expect(merged.runs).toHaveLength(1);
-		expect(merged.runs[0]?.id).toBe(legacyRun.id);
-		expect(merged.runs[0]?.evidenceLevel).toBeUndefined();
-		expect((JSON.parse(exportDatasetJson(merged)) as ResearchDataset).runs[0]?.evidenceLevel).toBe('file-only');
 	});
 });
 

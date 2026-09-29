@@ -3,7 +3,7 @@
 import { importHistoricalModel, type HistoricalEngine, type HistoricalProfile } from './historical-import';
 import type { LoadProgress } from '@sibambo/contracts';
 
-type LoadMessage = { type: 'load'; id: number; engine: HistoricalEngine; profile: HistoricalProfile | undefined; buffer: ArrayBuffer; sourceName: string };
+type LoadMessage = { type: 'load'; id: number; engine: HistoricalEngine; profile: HistoricalProfile; buffer: ArrayBuffer; sourceName: string };
 type CancelMessage = { type: 'cancel'; id: number };
 type WorkerProgress = LoadProgress<'reading' | 'decoding' | 'geometry' | 'complete', 'stage'>;
 const cancelled = new Set<number>();
@@ -25,7 +25,7 @@ self.onmessage = async (event: MessageEvent<LoadMessage | CancelMessage>) => {
 	if (message.type === 'cancel') { cancelled.add(message.id); return; }
 	const progress = (value: WorkerProgress) => self.postMessage({ type: 'progress', id: message.id, progress: value });
 	try {
-		progress({ stage: 'reading', completed: 1, total: 3, unit: 'stage', message: 'Artifact passed format and hash checks' });
+		progress({ stage: 'reading', completed: 1, total: 3, unit: 'stage', message: 'Artifact passed provenance and hash checks' });
 		progress({ stage: 'decoding', completed: 2, total: 3, unit: 'stage', message: `Decoding ${message.engine.toUpperCase()} in the Benchmark worker` });
 		const result = await importHistoricalModel(message.engine, new Uint8Array(message.buffer), message.sourceName, message.profile);
 		if (cancelled.has(message.id)) { self.postMessage({ type: 'cancelled', id: message.id }); return; }

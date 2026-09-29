@@ -27,7 +27,7 @@ const IDENTITY_MATRIX = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0,
 
 type HistoricalFace = { id: string; surface: string; color?: string; textureName?: string; areaM2: number; vertices: Point3[]; holes: Point3[][] };
 
-export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile?: HistoricalProfile): Promise<HistoricalImportedModel> {
+export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile: HistoricalProfile): Promise<HistoricalImportedModel> {
 	if (input.byteLength > MAX_INPUT_BYTES) throw new Error('Historical model exceeds the 256 MiB input limit.');
 	if (engine === 'e3') {
 		if (profile !== 'cleanpkg') throw new Error('E3 requires the cleanpkg profile.');
@@ -55,7 +55,7 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 	let entityCount: number | null = null;
 	if (engine === 'e1') {
 		if (!isRecord(document) || document.schema_version !== '2.0' || !['visual', 'standard', 'full'].includes(String(document.export_level))) throw new Error('E1 requires its historical tiered JSON schema 2.0.');
-		if (profile !== undefined && document.export_level !== profile) throw new Error('E1 export profile does not match the provenance sidecar.');
+		if (document.export_level !== profile) throw new Error('E1 export profile does not match the provenance sidecar.');
 		if (!Array.isArray(document.entities)) throw new Error('E1 requires an entities array.');
 		parsed = document as BomModelJson;
 	} else {
