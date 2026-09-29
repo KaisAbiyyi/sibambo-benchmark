@@ -9,14 +9,14 @@
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	import type { BenchmarkRun, RendererEvidence, ResearchProvenance } from '$lib/research/types';
-	import type { PreparedSceneViewport, ViewMode, ViewportPick } from '@sibambo/viewport';
+	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode, type ViewportPick } from '@sibambo/viewport';
 	import type { AdaptedBomcResult } from '@sibambo/e4-import';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	type RegisteredCaptureOption = { id: string; label: string; provenance: ResearchProvenance; url: string };
 	type LoadedCaptureState = {
 		result: AdaptedBomcResult | null; run: BenchmarkRun | null; provenance: ResearchProvenance | null;
-		artifactSha256: string; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; picked: ViewportPick | null;
+		artifactSha256: string; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; picked: ViewportPick | null; sceneId: string;
 	};
 	let sourceFile = $state<File | null>(null);
 	let sidecarFile = $state<File | null>(null);
@@ -35,7 +35,10 @@
 	let loadStatus = $state('Choose one BOMC 1.2 file to begin.');
 	let ready = $state(false);
 	let saved = $state(false);
+	let faceStyle = $state<FaceStyle>('shaded-textures');
+	let viewEffects = $state<ViewEffects>({ xray: false, ambientOcclusion: false });
 	let viewMode = $state<ViewMode>('solid');
+	let sceneId = $state('');
 	let error = $state('');
 	let notice = $state('');
 	let picked = $state<ViewportPick | null>(null);
@@ -84,15 +87,15 @@
 	function stageSidecar(event: Event) { invalidateStaging(); selectedCaptureId = ''; sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
-		result = null; run = null; provenance = null; artifactSha256 = '';
+		result = null; run = null; provenance = null; artifactSha256 = ''; sceneId = '';
 		ready = false; saved = false; picked = null;
 	}
 	function snapshotLoadedState(): LoadedCaptureState {
-		return { result, run, provenance, artifactSha256, viewport, ready, saved, picked };
+		return { result, run, provenance, artifactSha256, viewport, ready, saved, picked, sceneId };
 	}
 	function restoreLoadedState(snapshot: LoadedCaptureState) {
 		if (viewport && viewport !== snapshot.viewport) viewport.dispose();
-		result = snapshot.result; run = snapshot.run; provenance = snapshot.provenance; artifactSha256 = snapshot.artifactSha256;
+		result = snapshot.result; run = snapshot.run; provenance = snapshot.provenance; artifactSha256 = snapshot.artifactSha256; sceneId = snapshot.sceneId;
 		viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved; picked = snapshot.picked;
 	}
 	async function mountViewport(request: number, input: Parameters<typeof PreparedSceneViewport.mount>[1]) {
@@ -264,6 +267,7 @@
 			if (request !== generation || !viewportHost) return;
 			if (!(await waitForViewportLayout(request))) throw new Error('The loaded workspace does not have a measurable model viewport yet.');
 			const activeScene = imported.scenes.find((scene) => scene.id === imported.activeSceneId) ?? imported.scenes[0];
+			sceneId = activeScene?.id ?? '';
 			buildStartedAt = performance.now();
 			const nextViewport = await mountViewport(request, {
 				scene: imported.preparedRuntimeScene, appearance: imported.appearance,
@@ -271,7 +275,7 @@
 				encodingProfile: imported.encodingContract?.profile
 			});
 			if (!nextViewport) return;
-			nextViewport.setViewMode(viewMode);
+			nextViewport.setDisplayState({ faceStyle, effects: viewEffects });
 			nextViewport.setOnPick((item) => picked = item);
 			nextViewport.setOnReady((observation) => {
 				if (request !== generation || !run) return;
@@ -306,7 +310,24 @@
 		}
 	}
 
-	function setMode(mode: ViewMode) { viewMode = mode; viewport?.setViewMode(mode); }
+	function applyDisplayState(nextFaceStyle: FaceStyle = faceStyle, nextEffects: ViewEffects = viewEffects) {
+		faceStyle = nextFaceStyle;
+		viewEffects = { ...nextEffects };
+		viewMode = legacyViewModeFromDisplayState({ faceStyle, effects: viewEffects });
+		viewport?.setDisplayState({ faceStyle, effects: viewEffects });
+	}
+	function setFaceStyle(style: FaceStyle) { applyDisplayState(style, viewEffects); }
+	function toggleXray(event: Event) {
+		applyDisplayState(faceStyle, { ...viewEffects, xray: (event.currentTarget as HTMLInputElement).checked });
+	}
+	function toggleAmbientOcclusion(event: Event) {
+		applyDisplayState(faceStyle, { ...viewEffects, ambientOcclusion: (event.currentTarget as HTMLInputElement).checked });
+	}
+	function activateScene(nextSceneId: string) {
+		sceneId = nextSceneId;
+		const selected = result?.scenes.find((scene) => scene.id === sceneId);
+		viewport?.setScene(selected ?? null);
+	}
 	function saveObservation() {
 		if (!run || run.status !== 'ready' || !run.renderer?.ready || !viewport) return;
 		const observation = createRunObservation(run, viewport.captureWithObservation());
@@ -364,7 +385,9 @@
 					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
 					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile}>{busy ? 'Checking…' : 'Open model file'}</button>
 					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
-					<label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label>
+					<label>Face style<select aria-label="Face style" value={faceStyle} onchange={(event) => setFaceStyle((event.currentTarget as HTMLSelectElement).value as FaceStyle)}><option value="wireframe">Wireframe</option><option value="hidden-line">Hidden Line</option><option value="shaded">Shaded</option><option value="shaded-textures">Shaded With Textures</option><option value="monochrome">Monochrome</option><option value="photoreal">Photoreal (fallback)</option></select></label>
+					<label class="effect-toggle"><input type="checkbox" checked={viewEffects.xray} onchange={toggleXray} />X-Ray</label>
+					<label class="effect-toggle"><input type="checkbox" checked={viewEffects.ambientOcclusion} onchange={toggleAmbientOcclusion} />Ambient Occlusion</label>
 					<button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>
 				</div>
 			</details>
@@ -374,6 +397,11 @@
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if result && run}
 		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · E4 · {result.diagnostics.version}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances.toLocaleString()} instances · {result.counts.meshes.toLocaleString()} meshes</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Evaluate this run" href={`/?run=${encodeURIComponent(run.id)}`}>Evaluate this run →</a></section>
+		{#if result.scenes.length}
+			<nav class="scene-tabs" role="tablist" aria-label="Scenes">
+				{#each result.scenes as scene}<button type="button" role="tab" aria-selected={scene.id === sceneId} class:active={scene.id === sceneId} onclick={() => activateScene(scene.id)}>{scene.name || scene.id}</button>{/each}
+			</nav>
+		{/if}
 		<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Benchmark model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · E4 · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>Rendering observation</h1><p>Record a separate run after the first frame and requested textures settle. Importing a file alone does not create a saved run.</p><p class="limitations">E4 is a research candidate pending cross-model validation. An admitted artifact or saved observation does not certify exporter parity.</p><dl><dt>Artifact SHA-256</dt><dd>{artifactSha256}</dd><dt>Consumer commit</dt><dd>{build.commit}</dd><dt>Consumer fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Producer record</dt><dd>{provenance ? `${provenance.producer.label} · ${provenance.capture.method}` : 'Not recorded · file-only'}</dd><dt>Source model hash</dt><dd>{provenance?.model.sourceSha256 ?? 'Unavailable'}</dd><dt>Faces / instances / meshes</dt><dd>{result.counts.faces.toLocaleString()} / {result.counts.instances.toLocaleString()} / {result.counts.meshes.toLocaleString()}</dd><dt>Source edges</dt><dd>{result.preparedRuntimeScene.edgeSets?.length ?? 0} sets · {result.preparedRuntimeScene.solidEdgeSets?.length ?? 0} Solid sets</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textures} references</dd></dl>{#if picked}<section class="pick"><h2>Picked source geometry</h2><dl><dt>Mesh / definition</dt><dd>{picked.sourceMeshIndex} / {picked.definitionIndex}</dd><dt>Occurrence</dt><dd>{picked.occurrenceHandle ?? picked.occurrenceIndex ?? 'Unavailable'}</dd><dt>Source face</dt><dd>{picked.sourceFaceIndex ?? 'Unavailable'}</dd></dl></section>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify({ encodingContract: result.encodingContract, timings: result.diagnostics.timings, coverage: result.diagnostics.coverage, occurrences: result.diagnostics.occurrences }, null, 2)}</pre></details></details></aside></div>
 	{:else}
 		<div class="empty-workspace">

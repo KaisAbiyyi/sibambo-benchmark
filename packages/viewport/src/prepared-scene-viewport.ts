@@ -1,6 +1,9 @@
 import {
 	BufferAttribute,
 	BufferGeometry,
+	Box3,
+	Box3Helper,
+	Color,
 	Float32BufferAttribute,
 	InstancedMesh,
 	LineBasicMaterial,
@@ -23,19 +26,32 @@ import type { ClipPlaneRecord, SceneProfile } from '@sibambo/contracts';
 import type { PreparedRuntimeGeometryScene } from '@sibambo/scene-runtime/types';
 import { shouldUseSuppressedSolidGeometry } from '@sibambo/scene-runtime';
 import { createFallbackTextMaterial } from './fallback-text.js';
-import { MaterialStateManager, type ViewMode } from './material-state.js';
+import {
+	MaterialStateManager,
+	displayStateFromLegacyMode,
+	legacyViewModeFromDisplayState,
+	normalizeDisplayState,
+	withFaceStyle,
+	withViewEffects,
+	type DisplayState,
+	type FaceStyle,
+	type ViewEffects,
+	type ViewMode
+} from './material-state.js';
 import type { RendererBackendName, ViewerRenderer } from './renderer-backend.js';
 import { ViewportRendererHost } from './renderer-host.js';
 import { renderProfilePolicy, resolveRenderProfile } from './render-profile.js';
 import { RuntimeAssetResolver } from './runtime-asset-resolver.js';
 import { RuntimeMaterialCache } from './source-material-cache.js';
 import { buildPreparedInstancedSurfaceGroups } from './prepared-surface.js';
+import { orbitCameraDrag, panCameraDrag, type CameraPose, type NavigationTool } from './camera-navigation.js';
 import { SceneVisibilityIndex } from './scene-visibility.js';
 import { sourceEdgeMaterialDescriptor } from './source-edge-style.js';
 import { bomcClipPlaneToThreePlane, resolveSceneClipPlanes } from './scene-clip-program.js';
-import { applyInstancedMeshVisibility, applyMaterialClipPlanes, disposeInstancedMesh, isPointClipped, isReadyAfterRenderedFrame, prepareIndexedGeometry } from './viewport-render-state.js';
+import { applyInstancedMeshVisibility, applyMaterialClipPlanes, disposeInstancedMesh, isPointClipped, isReadyAfterRenderedFrame, prepareIndexedGeometry, refreshInstancedMeshBounds } from './viewport-render-state.js';
 import { filterTrianglesBySourceFaces, partitionOccurrenceSourceFaces, resolveSourceFaceIndex } from './source-face-filter.js';
 import { shouldRenderSourceEdge } from './scene-visibility.js';
+import { visibleSceneBounds } from './visible-scene-bounds.js';
 
 export type ViewportBounds = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
 export type ViewportSourceFaceReference = { sourceFaceIndex: number; occurrenceHandle?: string };
@@ -57,7 +73,9 @@ export type ViewportPick = {
 	occurrenceHandle: string | null;
 	triangleIndex: number | null;
 	sourceFaceIndex: number | null;
+	point: [number, number, number];
 };
+export type ViewportOccurrenceTranslation = readonly [number, number, number];
 
 type MeshRecord = {
 	mesh: InstancedMesh;
@@ -88,7 +106,12 @@ type MeshRecord = {
 	sourceOccurrenceIndices: number[];
 	computeNormalsFromSource: boolean;
 };
-type EdgeRecord = { lines: LineSegments; visibleSceneSignatures?: string[] };
+type EdgeRecord = {
+	lines: LineSegments;
+	visibleSceneSignatures?: string[];
+	basePositions: Float32Array;
+	segmentStartsByOccurrence: Map<string, number[]>;
+};
 
 /** App-neutral prepared-scene viewport. Domain overlays and mutable editor tools remain caller-owned. */
 export class PreparedSceneViewport {
@@ -105,6 +128,7 @@ export class PreparedSceneViewport {
 	private readonly baseMeshRecords: MeshRecord[] = [];
 	private readonly filteredMeshRecords: MeshRecord[] = [];
 	private readonly edgeRecords: EdgeRecord[] = [];
+	private readonly selectionHelpers: Box3Helper[] = [];
 	private readonly domainOverlays = new Map<string, Object3D>();
 	private readonly requestedTextures = new Set<string>();
 	private readonly settledTextures = new Set<string>();
@@ -124,10 +148,16 @@ export class PreparedSceneViewport {
 	private pixelRatio = 1;
 	private onPick?: (pick: ViewportPick) => void;
 	private onReady?: (observation: RendererObservation) => void;
+	private readonly occurrenceTranslations = new Map<string, ViewportOccurrenceTranslation>();
+	private occurrencePreview: { handle: string; translation: ViewportOccurrenceTranslation } | null = null;
+	private selectedOccurrences = new Set<string>();
+	private initialFitHandle = 0;
+	private initialFitComplete = false;
 	private fittedBounds: ViewportBounds = { min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } };
 	private get camera() { return this.rendererHost.camera; }
 	private get controls() { return this.rendererHost.controls; }
-	private get viewMode() { return this.rendererHost.viewMode; }
+	private get displayState() { return this.rendererHost.displayState; }
+	private get viewMode() { return legacyViewModeFromDisplayState(this.displayState); }
 
 	private constructor(
 		private readonly input: PreparedSceneViewportInput,
@@ -149,10 +179,11 @@ export class PreparedSceneViewport {
 			}
 		);
 		this.canvas.addEventListener('click', this.handleClick);
+		this.canvas.addEventListener('wheel', this.handleWheel, { capture: true, passive: false });
 		this.assetResolver.onTextureSettled(({ path }) => {
 			this.settledTextures.add(path);
 			for (const record of this.meshRecords) {
-				const material = this.materialState.materialFor(record.materialId, this.viewMode);
+				const material = this.materialState.materialFor(record.materialId, this.displayState, false, this.isDenseScene());
 				this.applyClipPlanesToMaterial(material);
 				record.mesh.material = material;
 			}
@@ -163,7 +194,10 @@ export class PreparedSceneViewport {
 		this.buildMeshes();
 		const selectedScene = input.scenes?.find((scene) => scene.id === input.activeSceneId) ?? input.scenes?.find((scene) => scene.isActiveAtExport);
 		if (selectedScene) this.setScene(selectedScene);
-		this.fit();
+		rendererHost.setResizeHandler(() => {
+			if (this.initialFitComplete && this.selectedOccurrences.size) this.refreshSelectionHelpers();
+		});
+		this.fitWhenLaidOut(!(selectedScene?.useCamera && selectedScene.camera));
 	}
 
 	static async mount(host: HTMLElement, input: PreparedSceneViewportInput, search = window.location.search): Promise<PreparedSceneViewport> {
@@ -180,11 +214,37 @@ export class PreparedSceneViewport {
 	}
 
 	setViewMode(mode: ViewMode) {
-		this.rendererHost.setViewMode(mode);
-		this.materialState.applyMode(mode);
-		this.applyGeometryMode();
-		this.applySourceFaceFilter();
-		this.rebuildSourceEdges();
+		this.setDisplayState(displayStateFromLegacyMode(mode));
+	}
+
+	getDisplayState(): DisplayState {
+		return normalizeDisplayState(this.displayState);
+	}
+
+	setFaceStyle(faceStyle: FaceStyle) {
+		this.setDisplayState(withFaceStyle(this.displayState, faceStyle));
+	}
+
+	setViewEffects(effects: Partial<ViewEffects>) {
+		this.setDisplayState(withViewEffects(this.displayState, effects));
+	}
+
+	setDisplayState(state: DisplayState) {
+		const previousMode = this.viewMode;
+		const previousSuppressed = shouldUseSuppressedSolidGeometry({ viewMode: previousMode, editorMode: this.input.editorMode ?? false, encodingProfile: this.input.encodingProfile });
+		const next = normalizeDisplayState(state);
+		this.rendererHost.setDisplayState(next);
+		this.materialState.applyDisplayState(next);
+		const nextSuppressed = shouldUseSuppressedSolidGeometry({ viewMode: this.viewMode, editorMode: this.input.editorMode ?? false, encodingProfile: this.input.encodingProfile });
+		if (previousSuppressed !== nextSuppressed) {
+			this.applyGeometryMode();
+			this.applySourceFaceFilter();
+			this.rebuildSourceEdges();
+		} else {
+			this.applyMaterialState();
+			this.applySourceEdgeStyle();
+			this.refreshVisibility();
+		}
 		this.renderOnce();
 	}
 
@@ -198,6 +258,9 @@ export class PreparedSceneViewport {
 		this.rendererHost.applySceneCamera(scene);
 		this.applyClipPlanes(scene);
 		this.refreshVisibility();
+		const visibleBounds = visibleSceneBounds(this.meshRecords);
+		if (visibleBounds) this.fittedBounds = visibleBounds;
+		this.rendererHost.updateClipRange(this.fittedBounds);
 		this.rebuildSourceEdges();
 		this.renderOnce();
 	}
@@ -232,34 +295,148 @@ export class PreparedSceneViewport {
 
 	setOnPick(handler?: (pick: ViewportPick) => void) { this.onPick = handler; }
 	setOnReady(handler?: (observation: RendererObservation) => void) { this.onReady = handler; if (this.readyAtMs !== null) handler?.(this.observe()); }
+	setOrbitControlsEnabled(enabled: boolean) { this.rendererHost.setOrbitControlsEnabled(enabled); }
+	getCameraPose(): CameraPose { return { position: this.camera.position.clone(), target: this.controls.target.clone() }; }
+	setCameraPose(pose: CameraPose) {
+		this.camera.position.copy(pose.position);
+		this.controls.target.copy(pose.target);
+		this.camera.lookAt(pose.target);
+		this.controls.update();
+		this.rendererHost.updateClipRange(this.fittedBounds);
+		this.renderOnce();
+	}
+	dragCamera(tool: NavigationTool, start: CameraPose, deltaX: number, deltaY: number, viewportHeight: number) {
+		this.setCameraPose(tool === 'orbit'
+			? orbitCameraDrag(start, deltaX, deltaY)
+			: panCameraDrag(this.camera, start, deltaX, deltaY, viewportHeight));
+	}
+	moveDeltaForScreenDrag(deltaX: number, deltaY: number, viewportHeight: number): [number, number, number] {
+		const direction = this.controls.target.clone().sub(this.camera.position).normalize();
+		const right = new Vector3().crossVectors(direction, this.camera.up).normalize();
+		const up = new Vector3().crossVectors(right, direction).normalize();
+		const distance = this.camera.position.distanceTo(this.controls.target);
+		const verticalSpan = this.camera instanceof PerspectiveCamera
+			? 2 * Math.tan(this.camera.fov * Math.PI / 360) * distance
+			: this.camera instanceof OrthographicCamera ? Math.abs(this.camera.top - this.camera.bottom) / Math.max(this.camera.zoom, 0.0001) : 2;
+		const worldPerPixel = verticalSpan / Math.max(viewportHeight, 1);
+		return right.multiplyScalar(deltaX * worldPerPixel).add(up.multiplyScalar(-deltaY * worldPerPixel)).toArray() as [number, number, number];
+	}
+	zoomAt(clientX: number, clientY: number, deltaY: number) {
+		const rect = this.canvas.getBoundingClientRect();
+		if (!rect.width || !rect.height || !Number.isFinite(deltaY) || deltaY === 0) return;
+		this.pointer.set((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+		this.raycaster.setFromCamera(this.pointer, this.camera);
+		const viewDirection = this.controls.target.clone().sub(this.camera.position).normalize();
+		const targetPlane = new Plane().setFromNormalAndCoplanarPoint(viewDirection, this.controls.target);
+		const planeAnchor = this.raycaster.ray.intersectPlane(targetPlane, new Vector3());
+		if (this.camera instanceof OrthographicCamera) {
+			if (!planeAnchor) return;
+			const factor = Math.exp(Math.max(-240, Math.min(240, deltaY)) * 0.0018);
+			const shift = planeAnchor.clone().sub(this.controls.target).multiplyScalar(1 - factor);
+			this.camera.position.add(shift);
+			this.controls.target.add(shift);
+			this.camera.zoom = Math.max(1e-8, Math.min(1e8, this.camera.zoom / factor));
+			this.camera.updateProjectionMatrix();
+		} else {
+			const surface = this.cursorSurfaceHit();
+			const span = this.modelSpan();
+			const targetDistance = Math.max(this.camera.position.distanceTo(this.controls.target), span * 0.001);
+			const anchorDistance = surface?.distance ?? (planeAnchor ? this.camera.position.distanceTo(planeAnchor) : targetDistance);
+			const wheelMagnitude = Math.max(0.08, Math.min(2.5, Math.abs(deltaY) / 100));
+			// The floor term deliberately prevents asymptotic convergence at a picked surface:
+			// repeated zoom-in steps eventually cross it, matching a camera dolly rather than a finite lens zoom.
+			const step = Math.max(anchorDistance * 0.18, span * 0.0005, 0.0005) * wheelMagnitude;
+			const direction = this.raycaster.ray.direction.clone().normalize();
+			const travel = direction.multiplyScalar((deltaY < 0 ? 1 : -1) * step);
+			this.camera.position.add(travel);
+			this.controls.target.add(travel);
+		}
+		this.camera.lookAt(this.controls.target);
+		this.controls.update();
+		this.rendererHost.updateClipRange(this.fittedBounds);
+		this.renderOnce();
+	}
+	pickAt(clientX: number, clientY: number): ViewportPick | null {
+		const rect = this.canvas.getBoundingClientRect();
+		if (!rect.width || !rect.height) return null;
+		this.pointer.set((clientX - rect.left) / rect.width * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+		this.raycaster.setFromCamera(this.pointer, this.camera);
+		const records = new Map(this.meshRecords.map((record) => [record.mesh, record]));
+		const hit = this.raycaster.intersectObjects(this.meshRecords.map((record) => record.mesh), false)
+			.find((candidate) => {
+				const record = records.get(candidate.object as InstancedMesh);
+				return Boolean(record && record.mesh.visible && !isPointClipped(candidate.point, this.activeClipPlanes)
+					&& (candidate.instanceId === undefined || record.visibleOccurrenceIndices.has(candidate.instanceId)));
+			});
+		if (!hit) return null;
+		const record = records.get(hit.object as InstancedMesh);
+		if (!record) return null;
+		const triangleIndex = hit.faceIndex ?? null;
+		return {
+			sourceMeshIndex: record.sourceMeshIndex,
+			definitionIndex: record.definitionIndex,
+			occurrenceIndex: typeof hit.instanceId === 'number' ? record.sourceOccurrenceIndices[hit.instanceId] ?? null : null,
+			occurrenceHandle: typeof hit.instanceId === 'number' ? record.occurrenceHandles?.[hit.instanceId] ?? null : null,
+			triangleIndex,
+			sourceFaceIndex: resolveSourceFaceIndex(triangleIndex, record.visibleSourceFaceIndicesByTriangle ?? record.sourceFaceIndicesByTriangle),
+			point: [hit.point.x, hit.point.y, hit.point.z]
+		};
+	}
+	hasOccurrence(occurrenceHandle: string) {
+		return this.baseMeshRecords.some((record) => record.occurrenceHandles?.includes(occurrenceHandle));
+	}
+	occurrenceAnchor(occurrenceHandle: string): [number, number, number] | null {
+		const bounds = this.occurrenceBounds(occurrenceHandle, false);
+		if (!bounds || bounds.isEmpty()) return null;
+		const center = bounds.getCenter(new Vector3());
+		return [center.x, center.y, center.z];
+	}
+	focusOccurrence(occurrenceHandle: string) {
+		const bounds = this.occurrenceBounds(occurrenceHandle, true);
+		if (!bounds || bounds.isEmpty()) return false;
+		const center = bounds.getCenter(new Vector3());
+		const offset = this.camera.position.clone().sub(this.controls.target);
+		this.setCameraPose({ position: center.clone().add(offset), target: center });
+		return true;
+	}
+	selectOccurrencesInRect(startX: number, startY: number, endX: number, endY: number) {
+		const leftToRight = endX >= startX;
+		const selection = normalizeRect(startX, startY, endX, endY);
+		const canvasRect = this.canvas.getBoundingClientRect();
+		const selected = new Set<string>();
+		for (const [handle, bounds] of this.visibleOccurrenceBounds()) {
+			const screen = projectBounds(bounds, this.camera, canvasRect);
+			if (leftToRight
+				? screen.left >= selection.left && screen.right <= selection.right && screen.top >= selection.top && screen.bottom <= selection.bottom
+				: screen.right >= selection.left && screen.left <= selection.right && screen.bottom >= selection.top && screen.top <= selection.bottom) selected.add(handle);
+		}
+		return [...selected];
+	}
+	setSelectedOccurrences(occurrenceHandles: readonly string[]) {
+		this.selectedOccurrences = new Set(occurrenceHandles.filter((handle) => this.hasOccurrence(handle)));
+		this.refreshSelectionHelpers();
+		this.renderOnce();
+	}
+	setOccurrenceTransforms(transforms: ReadonlyMap<string, ViewportOccurrenceTranslation>) {
+		const previous = new Map(this.occurrenceTranslations);
+		this.occurrenceTranslations.clear();
+		for (const [handle, translation] of transforms) {
+			if (this.hasOccurrence(handle) && translation.every(Number.isFinite)) this.occurrenceTranslations.set(handle, [...translation] as ViewportOccurrenceTranslation);
+		}
+		const changed = new Set([...previous.keys(), ...this.occurrenceTranslations.keys()]);
+		this.applyOccurrenceTransforms(changed);
+	}
+	setOccurrencePreview(occurrenceHandle: string | null, translation?: ViewportOccurrenceTranslation | null) {
+		const previousHandle = this.occurrencePreview?.handle;
+		this.occurrencePreview = occurrenceHandle && translation && this.hasOccurrence(occurrenceHandle)
+			? { handle: occurrenceHandle, translation: [...translation] as ViewportOccurrenceTranslation } : null;
+		const changed = new Set([previousHandle, this.occurrencePreview?.handle].filter((handle): handle is string => !!handle));
+		this.applyOccurrenceTransforms(changed);
+	}
 
 	fit() {
-		let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-		this.scene3d.updateMatrixWorld(true);
-		const instanceMatrix = new Matrix4();
-		const worldMatrix = new Matrix4();
-		const point = new Vector3();
-		for (const record of this.meshRecords) {
-			if (!record.mesh.visible || record.visibleOccurrenceIndices.size === 0) continue;
-			if (!record.mesh.geometry.boundingBox) record.mesh.geometry.computeBoundingBox();
-			const bounds = record.mesh.geometry.boundingBox;
-			if (!bounds) continue;
-			for (const occurrenceIndex of record.visibleOccurrenceIndices) {
-				record.mesh.getMatrixAt(occurrenceIndex, instanceMatrix);
-				worldMatrix.multiplyMatrices(record.mesh.matrixWorld, instanceMatrix);
-				for (const x of [bounds.min.x, bounds.max.x]) {
-					for (const y of [bounds.min.y, bounds.max.y]) {
-						for (const z of [bounds.min.z, bounds.max.z]) {
-							point.set(x, y, z).applyMatrix4(worldMatrix);
-							minX = Math.min(minX, point.x); minY = Math.min(minY, point.y); minZ = Math.min(minZ, point.z);
-							maxX = Math.max(maxX, point.x); maxY = Math.max(maxY, point.y); maxZ = Math.max(maxZ, point.z);
-						}
-					}
-				}
-			}
-		}
-		if (![minX, minY, minZ, maxX, maxY, maxZ].every(Number.isFinite)) { minX = minY = minZ = -1; maxX = maxY = maxZ = 1; }
-		this.fittedBounds = { min: { x: minX, y: minY, z: minZ }, max: { x: maxX, y: maxY, z: maxZ } };
+		const bounds = visibleSceneBounds(this.meshRecords);
+		this.fittedBounds = bounds ?? { min: { x: -1, y: -1, z: -1 }, max: { x: 1, y: 1, z: 1 } };
 		this.focusBounds(this.fittedBounds);
 	}
 
@@ -297,7 +474,16 @@ export class PreparedSceneViewport {
 			scene: { meshCount: visibleRecords.length, instanceCount: visibleRecords.reduce((sum, record) => sum + record.visibleOccurrenceCount, 0), uniqueTriangles: groupTriangles },
 			renderer: { initializationMs: this.rendererInitializationMs, render: { calls: info?.render.calls ?? null, triangles: info?.render.triangles ?? null }, memory: { geometries: info?.memory.geometries ?? null, textures: info?.memory.textures ?? null } },
 			resources: { jsHeapBytes: (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ?? null, totalGpuMemoryBytes: null },
-			appearance: { viewMode: this.viewMode, failedDecodePaths: textureStats.failedDecodePaths, missingAssetPaths: textureStats.missingAssetPaths, unsupportedTexturePaths: textureStats.unsupportedTexturePaths },
+			appearance: {
+				viewMode: this.viewMode,
+				faceStyle: this.displayState.faceStyle,
+				effects: { ...this.displayState.effects },
+				ambientOcclusionSupported: this.rendererHost.supportsAmbientOcclusion,
+				photorealFallback: this.displayState.faceStyle === 'photoreal' && !this.hasNativePbr(),
+				failedDecodePaths: textureStats.failedDecodePaths,
+				missingAssetPaths: textureStats.missingAssetPaths,
+				unsupportedTexturePaths: textureStats.unsupportedTexturePaths
+			},
 			geometryCount: info?.memory.geometries ?? null,
 			textureCount: info?.memory.textures ?? null,
 			drawCallCount: info?.render.calls ?? null,
@@ -310,7 +496,11 @@ export class PreparedSceneViewport {
 	dispose() {
 		if (this.disposed) return;
 		this.disposed = true;
+		if (this.initialFitHandle) cancelAnimationFrame(this.initialFitHandle);
+		this.initialFitHandle = 0;
 		this.canvas.removeEventListener('click', this.handleClick);
+		this.canvas.removeEventListener('wheel', this.handleWheel, true);
+		this.clearSelectionHelpers();
 		for (const record of new Set([...this.baseMeshRecords, ...this.filteredMeshRecords])) {
 			this.scene3d.remove(record.mesh);
 			disposeInstancedMesh(record.mesh);
@@ -408,28 +598,36 @@ export class PreparedSceneViewport {
 		for (const edgeSet of edgeSets) {
 			if (this.activeSceneSignature && edgeSet.visibleSceneSignatures?.length && !edgeSet.visibleSceneSignatures.includes(this.activeSceneSignature)) continue;
 			const coordinates: number[] = [];
+			const segmentStartsByOccurrence = new Map<string, number[]>();
 			const occurrenceCount = Math.floor(edgeSet.matrices.length / 16);
 			for (let edgeIndex = 0; edgeIndex < edgeSet.positions.length / 6; edgeIndex++) {
 				if (!shouldRenderSourceEdge(edgeSet.flags[edgeIndex], this.activeScene, this.activeSceneSignature, edgeSet.visibleSceneSignatures)) continue;
 				const localA = new Vector3(edgeSet.positions[edgeIndex * 6], edgeSet.positions[edgeIndex * 6 + 1], edgeSet.positions[edgeIndex * 6 + 2]);
 				const localB = new Vector3(edgeSet.positions[edgeIndex * 6 + 3], edgeSet.positions[edgeIndex * 6 + 4], edgeSet.positions[edgeIndex * 6 + 5]);
 				for (let occurrence = 0; occurrence < occurrenceCount; occurrence++) {
-					if (!this.occurrenceVisible(edgeSet.occurrenceHierarchyIndices?.[occurrence], edgeSet.occurrenceInstanceIndices?.[occurrence], edgeSet.occurrenceTagIndices?.[occurrence], compiled, edgeSet.occurrenceHandles?.[occurrence], visibilityIndex)) continue;
+					const handle = edgeSet.occurrenceHandles?.[occurrence];
+					if (!this.occurrenceVisible(edgeSet.occurrenceHierarchyIndices?.[occurrence], edgeSet.occurrenceInstanceIndices?.[occurrence], edgeSet.occurrenceTagIndices?.[occurrence], compiled, handle, visibilityIndex)) continue;
 					const matrix = new Matrix4().fromArray(edgeSet.matrices, occurrence * 16);
 					const a = localA.clone().applyMatrix4(matrix); const b = localB.clone().applyMatrix4(matrix);
+					if (handle) {
+						const starts = segmentStartsByOccurrence.get(handle) ?? [];
+						starts.push(coordinates.length / 3);
+						segmentStartsByOccurrence.set(handle, starts);
+					}
 					coordinates.push(a.x, a.y, a.z, b.x, b.y, b.z);
 				}
 			}
 			if (coordinates.length === 0) continue;
 			const geometry = new BufferGeometry();
 			geometry.setAttribute('position', new Float32BufferAttribute(coordinates, 3));
-			const material = new LineBasicMaterial(sourceEdgeMaterialDescriptor(this.viewMode));
+			const material = new LineBasicMaterial(sourceEdgeMaterialDescriptor(this.displayState));
 			this.applyClipPlanesToMaterial(material);
 			const edges = new LineSegments(geometry, material);
 			edges.renderOrder = 2;
 			this.scene3d.add(edges);
-			this.edgeRecords.push({ lines: edges, visibleSceneSignatures: edgeSet.visibleSceneSignatures });
+			this.edgeRecords.push({ lines: edges, visibleSceneSignatures: edgeSet.visibleSceneSignatures, basePositions: Float32Array.from(coordinates), segmentStartsByOccurrence });
 		}
+		this.applyOccurrenceTransforms(new Set([...this.occurrenceTranslations.keys(), ...(this.occurrencePreview ? [this.occurrencePreview.handle] : [])]));
 	}
 
 	private applyGeometryMode() {
@@ -446,9 +644,35 @@ export class PreparedSceneViewport {
 				? group.solidSourceTriangleIndices ? Uint32Array.from(group.solidSourceTriangleIndices, (triangle) => group.sourceTagIndicesByTriangle?.[triangle] ?? 0xffffffff) : undefined
 				: record.fullSourceTagIndicesByTriangle;
 			prepareIndexedGeometry(record.mesh.geometry, record.baseIndices, record.computeNormalsFromSource);
-			const material = this.materialState.materialFor(record.materialId, this.viewMode);
+			const material = this.materialState.materialFor(record.materialId, this.displayState, false, this.isDenseScene());
 			this.applyClipPlanesToMaterial(material);
 			record.mesh.material = material;
+		}
+	}
+
+	private applyMaterialState() {
+		for (const record of this.baseMeshRecords) {
+			const material = this.materialState.materialFor(record.materialId, this.displayState, false, this.isDenseScene());
+			this.applyClipPlanesToMaterial(material);
+			record.mesh.material = material;
+		}
+		for (const record of this.filteredMeshRecords) {
+			const material = this.materialState.materialFor(record.materialId, this.displayState, false, this.isDenseScene());
+			this.applyClipPlanesToMaterial(material);
+			record.mesh.material = material;
+		}
+	}
+
+	private applySourceEdgeStyle() {
+		const descriptor = sourceEdgeMaterialDescriptor(this.displayState);
+		for (const record of this.edgeRecords) {
+			const material = record.lines.material as LineBasicMaterial;
+			material.color.set(descriptor.color);
+			material.transparent = descriptor.transparent;
+			material.opacity = descriptor.opacity;
+			material.depthTest = descriptor.depthTest;
+			material.depthWrite = descriptor.depthWrite;
+			material.needsUpdate = true;
 		}
 	}
 
@@ -525,8 +749,10 @@ export class PreparedSceneViewport {
 				this.occurrenceVisible(record.occurrenceHierarchyIndices?.[occurrence], record.occurrenceInstanceIndices?.[occurrence], record.occurrenceTagIndices?.[occurrence], compiled, record.occurrenceHandles?.[occurrence], profile)
 			);
 			record.visibleOccurrenceCount = record.visibleOccurrenceIndices.size;
-			record.mesh.visible = !isBaseHiddenForIsolation && signatureVisible && record.baseIndices.length > 0 && record.visibleOccurrenceCount > 0;
+			record.mesh.visible = this.displayState.faceStyle !== 'wireframe'
+				&& !isBaseHiddenForIsolation && signatureVisible && record.baseIndices.length > 0 && record.visibleOccurrenceCount > 0;
 		}
+		this.applyOccurrenceTransforms(new Set([...this.occurrenceTranslations.keys(), ...(this.occurrencePreview ? [this.occurrencePreview.handle] : [])]));
 	}
 
 	private occurrenceVisible(hierarchyIndex?: number, instanceIndex?: number, tagIndex?: number, compiled?: Uint8Array | null, handle?: string, visibilityIndex?: SceneVisibilityIndex | null) {
@@ -562,7 +788,54 @@ export class PreparedSceneViewport {
 		return created.material;
 	}
 
+	private hasNativePbr() {
+		return (this.input.appearance?.materials ?? []).some((material) =>
+			material.roughness !== undefined || material.metalness !== undefined
+			|| Boolean(material.roughnessTextureAsset || material.metalnessTextureAsset || material.normalTextureAsset || material.occlusionTextureAsset)
+		);
+	}
+	private isDenseScene() {
+		return (this.input.scene.totalTriangles ?? 0) > 250_000 || this.input.scene.groups.length > 1_500;
+	}
+	private modelSpan() {
+		return Math.max(
+			this.fittedBounds.max.x - this.fittedBounds.min.x,
+			this.fittedBounds.max.y - this.fittedBounds.min.y,
+			this.fittedBounds.max.z - this.fittedBounds.min.z,
+			0.001
+		);
+	}
+	private cursorSurfaceHit() {
+		const epsilon = Math.max(this.modelSpan() * 1e-6, 1e-6);
+		const records = new Map(this.meshRecords.map((record) => [record.mesh, record]));
+		return this.raycaster.intersectObjects(this.meshRecords.map((record) => record.mesh), false).find((candidate) => {
+			const record = records.get(candidate.object as InstancedMesh);
+			return Boolean(record && candidate.distance > epsilon && !isPointClipped(candidate.point, this.activeClipPlanes)
+				&& (candidate.instanceId === undefined || record.visibleOccurrenceIndices.has(candidate.instanceId)));
+		}) ?? null;
+	}
 	private renderOnce() { if (!this.disposed) this.rendererHost.renderNow(); }
+	private fitWhenLaidOut(shouldFit = true) {
+		const waitForLayout = () => {
+			this.initialFitHandle = 0;
+			if (this.disposed) return;
+			const { width, height } = this.rendererHost.layoutSize;
+			if (width <= 0 || height <= 0) {
+				this.initialFitHandle = requestAnimationFrame(waitForLayout);
+				return;
+			}
+			if (shouldFit) this.fit();
+			else {
+				const visibleBounds = visibleSceneBounds(this.meshRecords);
+				if (visibleBounds) this.fittedBounds = visibleBounds;
+				this.rendererHost.updateClipRange(this.fittedBounds);
+				this.renderOnce();
+			}
+			this.initialFitComplete = true;
+			this.checkReady();
+		};
+		this.initialFitHandle = requestAnimationFrame(waitForLayout);
+	}
 	private disposeOverlay(object: Object3D) {
 		object.traverse((child) => {
 			const renderable = child as Object3D & { geometry?: BufferGeometry; material?: Material | Material[] };
@@ -572,42 +845,152 @@ export class PreparedSceneViewport {
 		});
 	}
 	private checkReady() {
-		if (this.readyAtMs !== null) return;
+		if (this.readyAtMs !== null || !this.initialFitComplete) return;
 		const pending = [...this.requestedTextures].filter((path) => !this.settledTextures.has(path)).length;
 		if (!isReadyAfterRenderedFrame(this.firstFrameAtMs !== null, pending)) return;
 		this.readyAtMs = performance.now();
 		this.onReady?.(this.observe());
 	}
 
+	private handleWheel = (event: WheelEvent) => {
+		if (this.disposed) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		this.zoomAt(event.clientX, event.clientY, event.deltaY);
+	};
+
 	private handleClick = (event: MouseEvent) => {
 		if (!this.onPick) return;
-		const rect = this.canvas.getBoundingClientRect();
-		this.pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
-		this.raycaster.setFromCamera(this.pointer, this.camera);
-		const records = new Map(this.meshRecords.map((record) => [record.mesh, record]));
-		const hit = this.raycaster.intersectObjects(this.meshRecords.map((record) => record.mesh), false)
-			.find((candidate) => {
-				const record = records.get(candidate.object as InstancedMesh);
-				return Boolean(record && record.mesh.visible && !isPointClipped(candidate.point, this.activeClipPlanes)
-					&& (candidate.instanceId === undefined || record.visibleOccurrenceIndices.has(candidate.instanceId)));
-			});
-		if (!hit) return;
-		const record = records.get(hit.object as InstancedMesh);
-		if (!record) return;
-		const triangleIndex = hit.faceIndex ?? null;
-		const sourceFaceIndex = resolveSourceFaceIndex(triangleIndex, record.visibleSourceFaceIndicesByTriangle ?? record.sourceFaceIndicesByTriangle);
-		this.onPick({
-			sourceMeshIndex: record.sourceMeshIndex,
-			definitionIndex: record.definitionIndex,
-			occurrenceIndex: typeof hit.instanceId === 'number' ? record.sourceOccurrenceIndices[hit.instanceId] ?? null : null,
-			occurrenceHandle: typeof hit.instanceId === 'number' ? record.occurrenceHandles?.[hit.instanceId] ?? null : null,
-			triangleIndex,
-			sourceFaceIndex
-		});
+		const pick = this.pickAt(event.clientX, event.clientY);
+		if (pick) this.onPick(pick);
 	};
+
+	private occurrenceTranslation(handle: string): ViewportOccurrenceTranslation {
+		if (this.occurrencePreview?.handle === handle) return this.occurrencePreview.translation;
+		return this.occurrenceTranslations.get(handle) ?? [0, 0, 0];
+	}
+
+	private occurrenceBounds(handle: string, visibleOnly: boolean) {
+		const bounds = new Box3();
+		const translation = this.occurrenceTranslation(handle);
+		const translate = new Matrix4().makeTranslation(translation[0], translation[1], translation[2]);
+		for (const record of this.meshRecords) {
+			if (visibleOnly && !record.mesh.visible) continue;
+			const indices = record.occurrenceHandles?.flatMap((item, index) => item === handle && (!visibleOnly || record.visibleOccurrenceIndices.has(index)) ? [index] : []) ?? [];
+			if (!indices.length) continue;
+			if (!record.mesh.geometry.boundingBox) record.mesh.geometry.computeBoundingBox();
+			const localBounds = record.mesh.geometry.boundingBox;
+			if (!localBounds || localBounds.isEmpty()) continue;
+			for (const index of indices) {
+				const matrix = new Matrix4().fromArray(record.baseMatrices, index * 16).premultiply(translate);
+				bounds.union(localBounds.clone().applyMatrix4(matrix));
+			}
+		}
+		return bounds.isEmpty() ? null : bounds;
+	}
+
+	private visibleOccurrenceBounds() {
+		const boundsByHandle = new Map<string, Box3>();
+		for (const record of this.meshRecords) {
+			if (!record.mesh.visible || !record.occurrenceHandles?.length) continue;
+			if (!record.mesh.geometry.boundingBox) record.mesh.geometry.computeBoundingBox();
+			const localBounds = record.mesh.geometry.boundingBox;
+			if (!localBounds || localBounds.isEmpty()) continue;
+			for (const index of record.visibleOccurrenceIndices) {
+				const handle = record.occurrenceHandles[index] ?? `viewport:anonymous:${record.geometryGroupIndex}:${index}`;
+				const translation = this.occurrenceTranslation(handle);
+				const transform = new Matrix4().makeTranslation(translation[0], translation[1], translation[2]);
+				const matrix = new Matrix4().fromArray(record.baseMatrices, index * 16).premultiply(transform);
+				const bounds = boundsByHandle.get(handle) ?? new Box3();
+				bounds.union(localBounds.clone().applyMatrix4(matrix));
+				boundsByHandle.set(handle, bounds);
+			}
+		}
+		return boundsByHandle;
+	}
+
+	private applyOccurrenceTransforms(handles: ReadonlySet<string>) {
+		if (!handles.size) return;
+		for (const record of this.meshRecords) {
+			let changed = false;
+			const matrices = record.mesh.instanceMatrix.array as Float32Array;
+			for (let index = 0; index < record.mesh.count; index += 1) {
+				const handle = record.occurrenceHandles?.[index];
+				if (!handle || !handles.has(handle) || !record.visibleOccurrenceIndices.has(index)) continue;
+				const translation = this.occurrenceTranslation(handle);
+				new Matrix4().fromArray(record.baseMatrices, index * 16)
+					.premultiply(new Matrix4().makeTranslation(translation[0], translation[1], translation[2]))
+					.toArray(matrices, index * 16);
+				changed = true;
+			}
+			if (changed) {
+				record.mesh.instanceMatrix.needsUpdate = true;
+				refreshInstancedMeshBounds(record.mesh);
+			}
+		}
+		for (const record of this.edgeRecords) {
+			const attribute = record.lines.geometry.getAttribute('position');
+			if (!attribute) continue;
+			const positions = attribute.array as Float32Array;
+			let changed = false;
+			for (const handle of handles) {
+				const starts = record.segmentStartsByOccurrence.get(handle);
+				if (!starts) continue;
+				const translation = this.occurrenceTranslation(handle);
+				for (const start of starts) {
+					for (let vertex = start; vertex < start + 2; vertex += 1) {
+						for (let axis = 0; axis < 3; axis += 1) positions[vertex * 3 + axis] = record.basePositions[vertex * 3 + axis] + translation[axis];
+					}
+				}
+				changed = true;
+			}
+			if (changed) {
+				attribute.needsUpdate = true;
+				record.lines.geometry.computeBoundingBox();
+				record.lines.geometry.computeBoundingSphere();
+			}
+		}
+		this.refreshSelectionHelpers();
+		this.renderOnce();
+	}
+
+	private refreshSelectionHelpers() {
+		this.clearSelectionHelpers();
+		for (const handle of this.selectedOccurrences) {
+			const bounds = this.occurrenceBounds(handle, true);
+			if (!bounds) continue;
+			bounds.expandByScalar(Math.max(bounds.getSize(new Vector3()).length() * 0.002, 0.002));
+			const helper = new Box3Helper(bounds, new Color('#f06a4f'));
+			helper.renderOrder = 12;
+			this.selectionHelpers.push(helper);
+			this.scene3d.add(helper);
+		}
+	}
+
+	private clearSelectionHelpers() {
+		for (const helper of this.selectionHelpers) {
+			this.scene3d.remove(helper);
+			helper.geometry.dispose();
+			(helper.material as LineBasicMaterial).dispose();
+		}
+		this.selectionHelpers.length = 0;
+	}
 }
 
 function point(value: Vector3) { return { x: value.x, y: value.y, z: value.z }; }
+function normalizeRect(x1: number, y1: number, x2: number, y2: number) {
+	return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
+}
+function projectBounds(bounds: Box3, camera: PerspectiveCamera | OrthographicCamera, canvasRect: DOMRect) {
+	const min = bounds.min, max = bounds.max;
+	const corners = [
+		new Vector3(min.x, min.y, min.z), new Vector3(min.x, min.y, max.z), new Vector3(min.x, max.y, min.z), new Vector3(min.x, max.y, max.z),
+		new Vector3(max.x, min.y, min.z), new Vector3(max.x, min.y, max.z), new Vector3(max.x, max.y, min.z), new Vector3(max.x, max.y, max.z)
+	].map((corner) => corner.project(camera));
+	const xs = corners.map((corner) => canvasRect.left + (corner.x + 1) * canvasRect.width / 2);
+	const ys = corners.map((corner) => canvasRect.top + (1 - corner.y) * canvasRect.height / 2);
+	return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
 function subset(values: ArrayLike<string | number> | undefined, indices: number[]): any {
 	if (!values) return undefined;
 	const selected = indices.map((index) => values[index]);
