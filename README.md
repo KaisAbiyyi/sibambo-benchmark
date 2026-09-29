@@ -1,6 +1,6 @@
 # Sibambo Benchmark
 
-The standalone app follows the Benchmark behavior in the pinned `model-eval` working copy. It keeps its own deployment and browser-local dataset.
+The standalone workspace follows the versioned [Sibambo UI contract](https://github.com/KaisAbiyyi/sibambo/blob/main/docs/sibambo-ui-contract-ui-reunification-001-v1.1.md), based on the production `model-eval` interface. Benchmark owns its layout and styles locally; shared appearance does not move local datasets, evaluations, or capture evidence between apps.
 
 Sibambo Benchmark is a standalone SvelteKit research app for importing model artifacts, recording rendering observations, and comparing saved runs. Use it to organize controlled research. Its records do not certify exporter fidelity, model completeness, or universal performance.
 
@@ -13,7 +13,7 @@ Sibambo Benchmark is a standalone SvelteKit research app for importing model art
 - A GET-only server API for the build identity and registered artifacts.
 - Shared contract, importer, provenance, scene-runtime, and viewport packages.
 
-This repository contains no source SKP models or BOMC capture files. It has no hosted database or server-side dataset storage. The publication catalog is intentionally empty; a deployment configured with this catalog has no capture entries to serve.
+This repository contains no source SKP models or BOMC capture files. It has no hosted database or server-side dataset storage. The publication catalog is intentionally empty; a deployment configured with this catalog has no capture entries to serve. This snapshot does not establish a hosted deployment.
 
 ## Routes
 
@@ -49,7 +49,7 @@ bun run test
 bun run build
 ~~~
 
-The app-specific package scripts are under **apps/benchmark/package.json**. See [Verification and release status](docs/verification.md) for current checks and the capture-dependent browser case that cannot run without a registered local artifact.
+The app-specific package scripts are under **apps/benchmark/package.json**. The frozen install, check, unit tests, browser tests, and local production build passed for this staged snapshot. One browser test that requires a configured local E4 capture was skipped because this snapshot has no capture corpus. See [Verification and release status](docs/verification.md) for the exact limits of that evidence.
 
 ## Data and evidence
 
@@ -63,4 +63,4 @@ See [Architecture](docs/architecture.md) for routes, request flow, and package b
 
 ## Vercel configuration
 
-The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and separate hosted build verification. In a configured Vercel deployment, the app serves its routes but does not provide a hosted research-data service. With this publication catalog and no capture files, the catalog endpoint returns an empty list.
+The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and the unverified hosted Bun workspace install detail. In a configured Vercel deployment, the app serves its routes but does not provide a hosted research-data service. With this publication catalog and no capture files, the catalog endpoint returns an empty list. A standalone hosted build or deployment is not verified by this snapshot.

@@ -47,6 +47,11 @@ function record(value: unknown, label: string): Record<string, unknown> {
 	return object(value, label);
 }
 
+function sameRunRecord(left: BenchmarkRun, right: BenchmarkRun): boolean {
+	const withoutDerivedEvidence = ({ evidenceLevel: _evidenceLevel, ...run }: BenchmarkRun) => run;
+	return JSON.stringify(withoutDerivedEvidence(left)) === JSON.stringify(withoutDerivedEvidence(right));
+}
+
 function validateRun(value: unknown): asserts value is BenchmarkRun {
 	const run = object(value, 'Run');
 	if (run.schemaVersion !== 1) throw new ResearchDatasetError('Run schemaVersion must be 1.');
@@ -55,6 +60,8 @@ function validateRun(value: unknown): asserts value is BenchmarkRun {
 	if (!engines.has(String(run.engine))) throw new ResearchDatasetError('Run engine must be e1, e2, e3, or e4.');
 	text(run.modelId, 'Run modelId'); text(run.profile, 'Run profile'); text(run.fileName, 'Run fileName'); date(run.createdAt, 'Run createdAt');
 	if (run.artifactSha256 !== null) hash(run.artifactSha256, 'Run artifactSha256');
+	const expectedEvidenceLevel = run.provenance === null ? 'file-only' : 'provenance-matched';
+	if (run.evidenceLevel !== undefined && run.evidenceLevel !== expectedEvidenceLevel) throw new ResearchDatasetError('Run evidenceLevel must agree with whether provenance is present.');
 	if (!statuses.has(String(run.status))) throw new ResearchDatasetError('Run status is invalid.');
 	const consumer = record(run.consumer, 'Run consumer');
 	text(consumer.commitSha, 'Consumer commitSha', true); text(consumer.sourceTreeSha256, 'Consumer sourceTreeSha256', true);
@@ -194,7 +201,7 @@ export function saveRun(run: BenchmarkRun): ResearchDataset {
 	validateRun(run);
 	const dataset = loadDataset();
 	const current = dataset.runs.find((item) => item.id === run.id);
-	if (current && JSON.stringify(current) !== JSON.stringify(run)) throw new ResearchDatasetError(`Run id ${run.id} already exists with different data.`);
+	if (current && !sameRunRecord(current, run)) throw new ResearchDatasetError(`Run id ${run.id} already exists with different data.`);
 	if (!current) dataset.runs.push(run);
 	dataset.exportedAt = new Date().toISOString();
 	return writeDataset(dataset);
@@ -214,7 +221,8 @@ export function saveEvaluation(evaluation: VisualEvaluation): ResearchDataset {
 
 export function exportDatasetJson(dataset: ResearchDataset): string {
 	validateDataset(dataset);
-	const serialized = JSON.stringify(dataset, null, 2);
+	const portable = { ...dataset, runs: dataset.runs.map((run) => ({ ...run, evidenceLevel: run.provenance === null ? 'file-only' as const : 'provenance-matched' as const })) };
+	const serialized = JSON.stringify(portable, null, 2);
 	if (utf8ByteLength(serialized) > MAX_RESEARCH_DATASET_JSON_BYTES) throw new ResearchDatasetError('The exported research dataset exceeds the 16 MiB portable-file limit. Remove older runs before exporting.');
 	return serialized;
 }
@@ -249,15 +257,15 @@ export function exportRunsCsv(dataset: ResearchDataset): string {
 		sceneMaterialCount: ['scene', 'materialCount'], sceneUniqueTriangleSlots: ['scene', 'uniqueTriangles'], sceneInstancedMeshCount: ['scene', 'instancedMeshCount'], sceneBatchedMeshCount: ['scene', 'batchedMeshCount'],
 		rendererInitializationMs: ['renderer', 'initializationMs'], heapAfterBytes: ['resources', 'jsHeapBytes'], rendererGpuMemoryBytes: ['resources', 'totalGpuMemoryBytes']
 	};
-	const headers = ['runId', 'engine', 'modelId', 'modelSourceSha256', 'profile', 'fileName', 'artifactSha256', 'createdAt', 'status', 'consumerVersion', 'consumerCommitSha', 'consumerSourceTreeSha256', 'dirty', 'environment', ...metricKeys, 'firstFrameAfterBuildMs', 'firstFrameAtMs', 'readyAtMs', 'texturesSettledAfterBuildMs', 'rendererReady', ...rendererKeys, 'warnings', 'error'];
-	return toCsv(headers, dataset.runs.map((run) => [run.id, run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error]));
+	const headers = ['runId', 'evidenceLevel', 'engine', 'modelId', 'modelSourceSha256', 'profile', 'fileName', 'artifactSha256', 'createdAt', 'status', 'consumerVersion', 'consumerCommitSha', 'consumerSourceTreeSha256', 'dirty', 'environment', ...metricKeys, 'firstFrameAfterBuildMs', 'firstFrameAtMs', 'readyAtMs', 'texturesSettledAfterBuildMs', 'rendererReady', ...rendererKeys, 'warnings', 'error'];
+	return toCsv(headers, dataset.runs.map((run) => [run.id, run.provenance === null ? 'file-only' : 'provenance-matched', run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error]));
 }
 
 export function exportEvaluationsCsv(dataset: ResearchDataset): string {
 	validateDataset(dataset);
-	const headers = ['evaluationId', 'runId', 'engine', 'modelId', 'evaluatorId', 'sessionId', 'referenceId', 'referenceNote', 'createdAt', 'ratingScale', ...criteria, 'notes'];
+	const headers = ['evaluationId', 'runId', 'engine', 'evidenceLevel', 'modelId', 'evaluatorId', 'sessionId', 'referenceId', 'referenceNote', 'createdAt', 'ratingScale', ...criteria, 'notes'];
 	const byRun = new Map(dataset.runs.map((run) => [run.id, run]));
-	return toCsv(headers, dataset.evaluations.map((evaluation) => [evaluation.id, evaluation.runId, byRun.get(evaluation.runId)?.engine, byRun.get(evaluation.runId)?.modelId, evaluation.evaluatorId, evaluation.sessionId, evaluation.referenceId, evaluation.referenceNote, evaluation.createdAt, '1–5; higher is better; N/A means not applicable', ...criteria.map((criterion) => evaluation.ratings[criterion]), evaluation.notes]));
+	return toCsv(headers, dataset.evaluations.map((evaluation) => [evaluation.id, evaluation.runId, byRun.get(evaluation.runId)?.engine, byRun.get(evaluation.runId)?.provenance ? 'provenance-matched' : 'file-only', byRun.get(evaluation.runId)?.modelId, evaluation.evaluatorId, evaluation.sessionId, evaluation.referenceId, evaluation.referenceNote, evaluation.createdAt, '1–5; higher is better; N/A means not applicable', ...criteria.map((criterion) => evaluation.ratings[criterion]), evaluation.notes]));
 }
 
 export function importDataset(input: string): ResearchDataset {
@@ -271,7 +279,7 @@ export function importDataset(input: string): ResearchDataset {
 	const runs = new Map(merged.runs.map((run) => [run.id, run]));
 	for (const run of parsed.runs) {
 		const duplicate = runs.get(run.id);
-		if (duplicate && JSON.stringify(duplicate) !== JSON.stringify(run)) throw new ResearchDatasetError(`Import conflicts with saved run id ${run.id}.`);
+		if (duplicate && !sameRunRecord(duplicate, run)) throw new ResearchDatasetError(`Import conflicts with saved run id ${run.id}.`);
 		if (!duplicate) { runs.set(run.id, run); merged.runs.push(run); }
 	}
 	const evaluations = new Map(merged.evaluations.map((evaluation) => [evaluation.id, evaluation]));

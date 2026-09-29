@@ -7,7 +7,7 @@ Benchmark is the model-import and research-record workspace. It offers E1–E3 h
 ## Routes and workflow
 
 - **/** opens the run dataset, comparisons, and evaluations.
-- **/capture** verifies one BOMC 1.2 artifact with its matching provenance JSON, imports it in a worker, and records an observation after the viewport reports a frame and texture settlement.
+- **/capture** opens one BOMC 1.2 artifact, with an optional provenance JSON, imports it in a worker, and records an observation after the viewport reports a frame and texture settlement.
 - **/historical/e1**, **/historical/e2**, and **/historical/e3** import their registered historical formats through Benchmark-owned adapters.
 - **GET /__build.json** reports the app build identity.
 - **GET /api/research/catalog** lists available registered captures; **engine=e1|e2|e3|e4** can filter the list.
@@ -37,11 +37,11 @@ The published catalog is intentionally empty, and this repository contains no SK
 
 Runs and evaluations are saved in browser local storage under a key scoped to this app and site origin. Dataset JSON import and export are capped at 16 MiB; local persistence is capped at 8 MiB of serialized data, and browser storage may impose a lower quota. Export JSON for backup or transfer; CSV exports are available for run metrics and evaluations. Records may contain model names, source and artifact hashes, browser details, screenshots, evaluator identifiers, and notes. Review an export before sharing it. Browser storage is not a hosted database or a backup service.
 
-Historical model imports retain their reference admission checks. E4 BOMC imports have no fixed app-level file-size, section, record, geometry, or render-work cutoff; they validate encoded structure, declared lengths, checksums, and references. A matching sidecar is required and is checked against the policy, byte count, SHA-256, and parsed profile. Selected provenance JSON uses a byte-bounded reader. These checks do not authenticate files.
+Historical model imports remain capped at 256 MiB. E4 BOMC imports have no fixed app-level file-size, section, record, geometry, or render-work cutoff; they validate encoded structure, declared lengths, checksums, and references. File-only imports report `file-only · producer not recorded`; a sidecar upgrades that label only after policy, byte-count, and SHA-256 checks pass. A failed optional sidecar does not discard a valid loaded artifact. Portable dataset JSON and run-metrics CSV carry an explicit evidence-level label; legacy runs keep their existing schema and derive the label from whether provenance is present. Selected provenance JSON uses a byte-bounded reader. CleanPKG enforces entry and expansion limits while streaming decompression and stops when emitted output crosses a bound. These checks do not authenticate files.
 
 ## Vercel project configuration
 
-The app uses the Vercel adapter in a Vercel build environment and the Node adapter for local builds. Verify hosted build identity separately from local checks. If configuring a Vercel project:
+The app uses the Vercel adapter in a Vercel build environment and the Node adapter for local builds. A standalone hosted build or deployment is not verified by this snapshot. If configuring a Vercel project:
 
 1. Connect this GitHub repository to enable branch and pull-request previews.
 2. Set **Root Directory** to **apps/benchmark**.

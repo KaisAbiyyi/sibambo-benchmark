@@ -6,9 +6,9 @@ Benchmark is a research recorder. It validates declared artifact metadata, impor
 
 E1 accepts tiered JSON with Visual, Standard, or Full profiles. E2 accepts canonical JSON v3 or gzip-compressed JSON. E3 accepts CleanPKG ZIP. E4 accepts BOMC 1.2 with a producer source-tree identity allowed by the E4 policy. Historical E1–E3 admissions are checked against their registered producer commit identities.
 
-For each selected artifact, the app checks its SHA-256 and route-specific format signature or BOMC header. A matching provenance sidecar is required. The app checks its declared engine, format, profile, producer identity, byte count, and artifact hash. A missing, unreadable, or mismatched sidecar is rejected. See the [E4 admission path](../apps/benchmark/src/lib/research/e4-admission.ts) and [historical admission path](../apps/benchmark/src/lib/research/historical-admission.ts).
+For each selected artifact, the app checks its size, SHA-256, and route-specific format signature or BOMC header. A provenance sidecar is optional. When supplied, the app checks its declared engine, format, profile, producer identity, byte count, and artifact hash. A sidecar that is missing, unreadable, or mismatched leaves the artifact at `file-only`; it does not change the producer label or discard an otherwise importable file. See the [E4 admission path](../apps/benchmark/src/lib/research/e4-admission.ts) and [historical admission path](../apps/benchmark/src/lib/research/historical-admission.ts).
 
-The matched sidecar is an operator-attested research record, not producer authentication. New observations retain the validated provenance. Existing dataset records remain readable under the reference schema.
+File-only means the selected bytes passed the app's local format and safety checks while no matching source record was available. Provenance-matched means the optional operator-attested sidecar passed policy and hash checks; it is not producer authentication. New observations store `provenance: null` and `evidenceLevel: "file-only"` when no sidecar matches. Portable JSON and run-metrics CSV label both file-only and provenance-matched records explicitly. Existing dataset records remain readable without a schema migration.
 
 ## Input resource limits
 
@@ -33,7 +33,7 @@ Measurements use separate origins and may overlap. Do not add them together as i
 | Measurement | Current meaning and limit |
 | --- | --- |
 | **fileReadMs** | Time for the browser File.arrayBuffer() read; excludes SHA-256 calculation |
-| **admissionMs** | SHA-256, format/header, sidecar policy and hash checks, with file-read time subtracted |
+| **admissionMs** | SHA-256 and format/header checks, plus sidecar policy and hash checks when a record is supplied, with file-read time subtracted |
 | **parseDecodeMs** | **null**; this app does not isolate parse/decode wall time |
 | **adaptationMs** | **null**; this app does not isolate adaptation wall time |
 | **workerTotalMs** | E4 loader’s internal totalReadyMs reported from within the worker; historical adapters do not report the same field |

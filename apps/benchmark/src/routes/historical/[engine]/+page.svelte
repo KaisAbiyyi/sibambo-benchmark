@@ -1,14 +1,17 @@
 <script lang="ts">
-	import { onDestroy, tick } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { page } from '$app/state';
+	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import type { BenchmarkRun, RendererEvidence } from '$lib/research/types';
 	import { admitHistoricalFile } from '$lib/research/historical-admission';
 	import { loadHistoricalInWorker } from '$lib/research/historical-worker-client';
 	import type { HistoricalEngine } from '$lib/research/historical-import';
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
+	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import { readBoundedJsonText } from '@sibambo/provenance';
-	import { PreparedSceneViewport, type ViewMode } from '@sibambo/viewport';
+	import type { PreparedSceneViewport, ViewMode } from '@sibambo/viewport';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
@@ -30,7 +33,7 @@
 	let ready = $state(false);
 	let saved = $state(false);
 	let viewMode = $state<ViewMode>('solid');
-	let loadStatus = $state('Choose an artifact and its matching provenance sidecar.');
+	let loadStatus = $state('Choose one artifact file to begin.');
 	let error = $state('');
 	let notice = $state('');
 	let controller: AbortController | null = null;
@@ -40,8 +43,21 @@
 	let loadStartedAt = 0;
 	let buildStartedAt = 0;
 	let heapBefore: number | null = null;
+	let evidenceExpanded = $state(true);
 
-	function stageSource(event: Event) { sourceFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
+	onMount(() => {
+		const phoneLayout = window.matchMedia('(max-width: 700px)');
+		const syncEvidenceSheet = () => evidenceExpanded = !phoneLayout.matches;
+		syncEvidenceSheet();
+		phoneLayout.addEventListener('change', syncEvidenceSheet);
+		return () => phoneLayout.removeEventListener('change', syncEvidenceSheet);
+	});
+
+	beforeNavigate(({ cancel }) => {
+		if (!saved && (sourceFile || sidecarFile || result || run) && !window.confirm('Leave Historical capture? The staged files and unsaved observation will be cleared from this page.')) cancel();
+	});
+
+	function stageSource(event: Event) { sourceFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; sidecarFile = null; if (sidecarInput) sidecarInput.value = ''; error = ''; notice = ''; }
 	function stageSidecar(event: Event) { sidecarFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null; error = ''; notice = ''; }
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
@@ -82,7 +98,9 @@
 		const previousMount = pendingViewportMount;
 		if (previousMount) await previousMount.catch(() => null);
 		if (request !== generation || !viewportHost) return null;
-		const mount = PreparedSceneViewport.mount(viewportHost, input).then((nextViewport) => {
+		const { PreparedSceneViewport: Viewport } = await import('@sibambo/viewport');
+		if (request !== generation || !viewportHost) return null;
+		const mount = Viewport.mount(viewportHost, input).then((nextViewport) => {
 			if (request !== generation) {
 				nextViewport.dispose();
 				if (loadSnapshot !== null || request < generation) {
@@ -96,8 +114,42 @@
 		try { return await mount; }
 		finally { if (pendingViewportMount === mount) pendingViewportMount = null; }
 	}
+	async function waitForViewportLayout(request: number) {
+		for (let frame = 0; frame < 5; frame += 1) {
+			if (request !== generation) return false;
+			const bounds = viewportHost?.getBoundingClientRect();
+			if (bounds && bounds.width > 0 && bounds.height > 0) return true;
+			await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+		}
+		return false;
+	}
+	async function matchSidecarToCurrentRun() {
+		if (!engine || !run || !result || !sourceFile || !sidecarFile || busy) return;
+		if (saved) { notice = 'This observation is already saved and cannot be changed. Open the model file again to create a new observation with this source record.'; return; }
+		busy = true; error = ''; notice = '';
+		try {
+			const manifest = JSON.parse(await readBoundedJsonText(sidecarFile, 'Provenance sidecar')) as unknown;
+			const admitted = await admitHistoricalFile(sourceFile, engine, manifest);
+			if (!admitted.provenance) throw new Error(admitted.evidenceIssue ?? 'The selected source record did not match.');
+			if (admitted.artifactSha256 !== run.artifactSha256) throw new Error('This source record does not match the model currently loaded.');
+			const artifactProfile = engine === 'e1' ? result.diagnostics.sourceProfile : engine === 'e2' ? 'canonical' : 'cleanpkg';
+			if (artifactProfile !== admitted.provenance.artifact.profile) throw new Error('The artifact profile does not match the provenance record.');
+			const limitations = Array.isArray(run.diagnostics.limitations) ? run.diagnostics.limitations.filter((item) => typeof item === 'string' && !item.startsWith('File-only evidence') && !item.startsWith('Recorded provenance')) as string[] : [];
+			run = {
+				...run, modelId: admitted.provenance.model.id, profile: admitted.provenance.artifact.profile,
+				provenance: admitted.provenance, evidenceLevel: 'provenance-matched',
+				measurements: { ...run.measurements, sourceBytes: admitted.provenance.model.sourceBytes ?? null, sizeRatio: admitted.provenance.model.sourceBytes ? sourceFile.size / admitted.provenance.model.sourceBytes : null },
+				diagnostics: { ...run.diagnostics, limitations: [...limitations, 'Recorded provenance is operator-attested metadata, not an authenticated producer signature.'] },
+				warnings: run.warnings.filter((warning) => !warning.startsWith('Provenance sidecar not matched:'))
+			};
+			notice = 'Source record matched. This does not authenticate the producer or certify model output.';
+		} catch (cause) {
+			notice = `File-only evidence is unchanged. ${cause instanceof Error ? cause.message : 'The provenance sidecar could not be matched.'}`;
+		} finally { busy = false; }
+	}
 	async function loadModel() {
-		if (!engine || !sourceFile || !sidecarFile || busy) return;
+		if (!engine || !sourceFile || busy) return;
+		if (run && !saved && !window.confirm('Replace the current unsaved observation?')) return;
 		const file = sourceFile;
 		const sidecar = sidecarFile;
 		const request = ++generation;
@@ -105,31 +157,44 @@
 		controller = new AbortController();
 		const previousState = snapshotLoadedState();
 		loadSnapshot = previousState;
-		busy = true; error = ''; notice = ''; loadStatus = 'Checking provenance and artifact hash…';
+		busy = true; error = ''; notice = ''; loadStatus = 'Checking artifact format and hash…';
 		loadStartedAt = performance.now();
 		heapBefore = (performance as Performance & { memory?: { usedJSHeapSize?: number } }).memory?.usedJSHeapSize ?? null;
 		try {
-			const manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown;
+			let manifest: unknown;
+			let evidenceIssue: string | null = null;
+			if (sidecar) {
+				try { manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown; }
+				catch (cause) { evidenceIssue = cause instanceof Error ? cause.message : 'The provenance sidecar could not be read.'; }
+			}
 			const admitted = await admitHistoricalFile(file, engine, manifest);
+			evidenceIssue ??= admitted.evidenceIssue;
 			if (request !== generation) return;
 			loadStatus = 'Starting the Benchmark import worker…';
 			const workerStartedAt = performance.now();
-			const imported = await loadHistoricalInWorker(admitted.buffer, engine, admitted.profile, file.name, controller.signal, (progress) => {
+			const workerProfile = engine === 'e1' ? undefined : engine === 'e2' ? 'canonical' : 'cleanpkg';
+			const imported = await loadHistoricalInWorker(admitted.buffer, engine, workerProfile, file.name, controller.signal, (progress) => {
 				if (request === generation) loadStatus = progress.message;
 			});
 			const workerRoundTripMs = performance.now() - workerStartedAt;
 			if (request !== generation) return;
+			const artifactProfile = engine === 'e1' ? imported.diagnostics.sourceProfile : engine === 'e2' ? 'canonical' : 'cleanpkg';
+			let matchedProvenance = admitted.provenance;
+			if (matchedProvenance && artifactProfile !== matchedProvenance.artifact.profile) {
+				evidenceIssue = 'The artifact profile does not match the provenance record.';
+				matchedProvenance = null;
+			}
 			result = imported;
 			const id = crypto.randomUUID();
 			run = {
-				schemaVersion: 1, id, loadAttemptId: id, engine, modelId: admitted.provenance.model.id, profile: admitted.provenance.artifact.profile,
+				schemaVersion: 1, id, loadAttemptId: id, engine, modelId: matchedProvenance?.model.id ?? 'unknown', profile: artifactProfile,
 				fileName: file.name, artifactSha256: admitted.artifactSha256, createdAt: new Date().toISOString(), status: 'loading',
-				provenance: admitted.provenance,
+				provenance: matchedProvenance, evidenceLevel: matchedProvenance ? 'provenance-matched' : 'file-only',
 				consumer: { commitSha: build.commit, sourceTreeSha256: build.sourceSha256, dirty: build.dirty, version: build.version },
 				environment: { userAgent: navigator.userAgent, language: navigator.language, platform: navigator.platform, hardwareConcurrency: navigator.hardwareConcurrency, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, devServer: import.meta.env.DEV },
 				measurements: {
-					fileBytes: file.size, sourceBytes: admitted.provenance.model.sourceBytes ?? null,
-					sizeRatio: admitted.provenance.model.sourceBytes ? file.size / admitted.provenance.model.sourceBytes : null,
+					fileBytes: file.size, sourceBytes: matchedProvenance?.model.sourceBytes ?? null,
+					sizeRatio: matchedProvenance?.model.sourceBytes ? file.size / matchedProvenance.model.sourceBytes : null,
 					admissionMs: admitted.admissionMs, fileReadMs: admitted.fileReadMs, parseDecodeMs: null, adaptationMs: null,
 					workerRoundTripMs, firstFrameFromLoadMs: null, readyFromLoadMs: null,
 					faces: imported.counts.faces, vertices: imported.preparedRuntimeScene.totalVertices ?? null,
@@ -144,20 +209,22 @@
 				},
 				diagnostics: {
 				instrumentManifest: build, sourceFormat: imported.diagnostics, timingDefinitions: {
-					admissionMs: 'Sidecar policy, byte-count and SHA-256 verification, plus format signature check.',
+					admissionMs: 'Artifact size, SHA-256, and engine-specific format signature checks; a sidecar adds optional producer-policy and hash matching.',
 					fileReadMs: 'File.arrayBuffer duration; excludes hash verification.',
 					workerRoundTripMs: 'Worker request to adapted historical geometry; includes startup and result transfer.',
 					firstFrameFromLoadMs: 'Main-thread load request to first observed viewport frame.',
 					readyFromLoadMs: 'Main-thread load request to first frame after requested textures settle.',
 					frame: 'Renderer observations are CPU submission/counters, not GPU frame time or FPS.'
 				},
-				limitations: [...imported.diagnostics.limitations, 'Historical exporter-capture parity and original-viewer screenshots are not included in this observation.']
+				limitations: [...imported.diagnostics.limitations, ...(matchedProvenance ? ['Recorded provenance is operator-attested metadata, not an authenticated producer signature.'] : ['File-only evidence checks the selected artifact; its producer is not recorded.']), 'Historical exporter-capture parity and original-viewer screenshots are not included in this observation.']
 			},
-				renderer: null, warnings: imported.diagnostics.textureReferences ? ['Historical JSON texture references are not embedded; texture appearance is not measured.'] : [], error: null, screenshot: null
+				renderer: null, warnings: [...(imported.diagnostics.textureReferences ? ['Historical JSON texture references are not embedded; texture appearance is not measured.'] : []), ...(evidenceIssue ? [`Provenance sidecar not matched: ${evidenceIssue}`] : [])], error: null, screenshot: null
 			};
 			ready = false; saved = false;
+			notice = matchedProvenance ? 'Source record matched. This does not authenticate the producer or certify model output.' : `Loaded as file-only · producer not recorded.${evidenceIssue ? ` Provenance was not matched: ${evidenceIssue}` : ''}`;
 			await tick();
 			if (request !== generation || !viewportHost) return;
+			if (!(await waitForViewportLayout(request))) throw new Error('The loaded workspace does not have a measurable model viewport yet.');
 			buildStartedAt = performance.now();
 			const nextViewport = await mountViewport(request, { scene: imported.preparedRuntimeScene, appearance: imported.appearance }, previousState);
 			if (!nextViewport) return;
@@ -206,26 +273,62 @@
 	onDestroy(() => { generation += 1; controller?.abort(); viewport?.dispose(); });
 </script>
 
-<svelte:head><title>{engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark'}</title><meta name="description" content="Capture verified historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
+<svelte:head><title>{engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark'}</title><meta name="description" content="Capture local historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
 
-<main data-app="benchmark-historical">
-	<header class="topbar"><a href="/" class="brand">Sibambo <small>BENCHMARK</small></a><nav aria-label="Benchmark navigation"><a href="/">Dataset and evaluations</a><a href="/capture">E4 capture</a></nav><output data-testid="build-fingerprint">{build.sourceSha256}</output></header>
+<main data-app="benchmark-historical" class:loaded-model={Boolean(result && run)}>
+	<BenchmarkHeader current="historical" historicalEngine={engine ?? 'e1'} />
+	<div class="historical-content">
 	<section class="toolbar">
-		<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) location.href = `/historical/${next}`; }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
-		<label>Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
-		<label>Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
-		<button type="button" onclick={loadModel} disabled={busy || !sourceFile || !sidecarFile || !engine}>{busy ? 'Importing…' : 'Verify and load'}</button>
+		{#if !result}<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>{/if}
+		<label class="visually-hidden">Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
+		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
-		{#if result}<span class="divider"></span><button type="button" onclick={() => viewport?.fit()}>Fit</button><button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button><label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label><button type="button" onclick={saveObservation} disabled={!ready}>Capture and save</button><button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>{/if}
+		{#if result}
+			<button type="button" class="primary mobile-primary-action" onclick={saveObservation} disabled={!ready}>Capture and save</button>
+			<button type="button" class="mobile-fit-action" onclick={() => viewport?.fit()}>Fit</button>
+			<details use:responsiveToolbar class="toolbar-more">
+				<summary>More controls</summary>
+				<div class="toolbar-more-content">
+					<span class="divider"></span>
+					<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · Tiered JSON 2.0</option><option value="e2">E2 · Canonical JSON v3</option><option value="e3">E3 · CleanPKG 1.0</option></select></label>
+					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
+					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Add provenance JSON (optional)</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
+					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
+					<button class="primary" type="button" onclick={loadModel} disabled={busy || !sourceFile || !engine}>{busy ? 'Checking…' : 'Open model file'}</button>
+					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
+					<label>Display<select value={viewMode} onchange={(event) => setMode((event.currentTarget as HTMLSelectElement).value as ViewMode)}><option value="solid">Solid</option><option value="xray">X-Ray</option><option value="wireframe">Wireframe</option></select></label>
+					<button type="button" onclick={downloadRun} disabled={!ready || !run}>Download JSON</button><button type="button" class="secondary" onclick={unload}>Unload</button>
+				</div>
+			</details>
+		{/if}
 	</section>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if !engine}<p class="error" role="alert">Choose a registered historical engine route (E1, E2, or E3).</p>
 	{:else if result && run}
-		<section class="run-bar"><strong>{run.modelId}</strong><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span><span>{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'}</span><span>{saved ? 'Saved locally' : 'Not saved'}</span><a href="/">Open the dataset →</a></section>
-		<div class="workspace"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><aside><h1>{engineNames[engine]} rendering observation</h1><p>Historical geometry is admitted from a hash-bound sidecar and parsed by this app's worker. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha}</dd><dt>App build</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></aside></div>
-	{:else}<section class="empty"><p class="eyebrow">E1–E3 · HISTORICAL BENCHMARK</p><h1>{engineNames[engine]}</h1><p>Upload a historical artifact with its matching provenance sidecar. The selected engine, byte count, SHA-256, producer identity, profile, and format family are checked before the app-owned worker parses it.</p><p>{engine === 'e2' ? 'Canonical v3 JSON may be gzip-compressed; bounded inflation is performed in the worker.' : engine === 'e3' ? 'CleanPKG ZIP content is opened and decoded by the Benchmark-owned CleanPKG adapter.' : 'Tiered JSON schema 2.0 accepts the Visual, Standard, or Full export profile.'}</p><p class="limitations">Historical exporter captures are still required for parity review. Synthetic adapter tests establish parser behavior only.</p></section>{/if}
+		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Open the dataset" href="/">Open the dataset →</a></section>
+		<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · {engine.toUpperCase()} · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>{engineNames[engine]} rendering observation</h1><p>The selected {engine.toUpperCase()} artifact is checked and parsed by this app's worker. A matching optional source record adds provenance details. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.commitSha ?? 'Not recorded · file-only'}</dd><dt>App commit</dt><dd>{build.commit}</dd><dt>App fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></details></aside></div>
+	{:else}
+		<div class="empty-workspace">
+			<section class="empty viewport" aria-labelledby="historical-empty-title">
+				<div class="empty-dropzone">
+					<span class="empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 16-9 5-9-5V8l9-5 9 5v8Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg></span>
+					<h1 id="historical-empty-title">{engineNames[engine]} rendering observation</h1>
+					<p>Choose one file in the selected engine's format. Benchmark checks its size and content before parsing; a provenance JSON can optionally add source details.</p>
+					<div class="file-pickers">
+						<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Choose model file</button><span>{sourceFile?.name ?? 'No model selected'}</span>
+					</div>
+					<details class="optional-source-record"><summary>Source record details (optional){sidecarFile ? ' · selected' : ''}</summary><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Choose provenance JSON</button><span>{sidecarFile?.name ?? 'File-only · producer not recorded'}</span></details>
+					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile || !engine}>{busy ? 'Checking…' : 'Open model file'}</button>
+				</div>
+			</section>
+			<aside class="guided-panel" aria-label="Historical capture workflow">
+				<p class="eyebrow">E1–E3 · HISTORICAL ENGINE</p><h2>{engineNames[engine]}</h2>
+				<p>{engine === 'e2' ? 'Canonical v3 JSON may be gzip-compressed; bounded inflation is performed in the worker.' : engine === 'e3' ? 'CleanPKG ZIP content is opened and decoded by the Benchmark-owned adapter.' : 'Tiered JSON schema 2.0 accepts the Visual, Standard, or Full export profile.'}</p>
+				<ol class="workflow-steps"><li><strong>Choose an engine</strong><span>Switch between E1, E2, and E3 from the selector above.</span></li><li><strong>Open one artifact</strong><span>The route checks the selected format. A sidecar is optional and must match before it adds source details.</span></li><li><strong>Record your observation</strong><span>Save only after the viewport is ready; runs stay in this browser.</span></li></ol>
+				<p class="limitations">Historical exporter captures are still required for parity review. Synthetic adapter tests establish parser behavior only.</p>
+				<a class="text-link" href="/">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
+			</aside>
+		</div>
+	{/if}
+	</div>
 </main>
-
-<style>
-	:global(body){margin:0;background:#f3f5f6;color:#17252a;font:14px system-ui,sans-serif}.topbar{height:52px;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 1rem;background:#fff;border-bottom:1px solid #dfe4e8}.brand{color:#1e3531;font-weight:750;text-decoration:none}.brand small{margin-left:.4rem;color:#16806d;font-size:.68rem;letter-spacing:.08em}nav{display:flex;gap:1rem}a{color:#49645f}.topbar output{max-width:28vw;overflow-wrap:anywhere;color:#73808b;font:10px ui-monospace,monospace}.toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;padding:.65rem 1rem;background:#fff;border-bottom:1px solid #dfe4e8}.toolbar label{display:inline-flex;align-items:center;gap:.4rem;color:#505a64;font-size:12px}input,select,button{min-height:30px;border:1px solid #c8ced5;border-radius:5px;padding:.3rem .55rem;color:#25313b;background:#fff;font:inherit}.toolbar label input{max-width:230px;font-size:12px}.toolbar button{cursor:pointer}.toolbar button:disabled{opacity:.5;cursor:default}.secondary{color:#59636d}.divider{height:22px;border-left:1px solid #dfe4e8}.run-bar{display:flex;flex-wrap:wrap;gap:.5rem 1rem;padding:.6rem 1rem;color:#56636b;background:#edf1f4;font-size:12px}.run-bar strong{color:#27313a}.ready{color:#28784f}.workspace{min-height:calc(100dvh - 105px);display:grid;grid-template-columns:minmax(0,1fr) 355px}.viewport{min-height:490px;background:#f3f5f6}.workspace aside{overflow:auto;padding:1rem;border-left:1px solid #dfe4e8;background:#fff}.workspace h1,.empty h1{margin:.15rem 0 .65rem;font-size:1.35rem}.workspace p,.empty p{color:#637078;line-height:1.55}.workspace dl{display:grid;grid-template-columns:115px 1fr;gap:.4rem .6rem;font-size:11px}.workspace dt{color:#839097}.workspace dd{margin:0;overflow-wrap:anywhere;color:#39474f}.workspace details{margin-top:.85rem}.workspace pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px}.empty{width:min(680px,calc(100% - 3rem));margin:10vh auto;padding:2rem;background:#fff;border:1px solid #dfe4e8;border-radius:12px}.eyebrow{color:#16806d;font-size:10px;font-weight:800;letter-spacing:.13em}.limitations{padding:.7rem;background:#fff9ec;border-left:3px solid #c39435;font-size:12px}.error,.notice{margin:.5rem 1rem;padding:.65rem .8rem;border-radius:6px}.error{color:#8b2439;background:#fff0f2;border:1px solid #edc1ca}.notice{color:#246c48;background:#effaf3;border:1px solid #bfdfcc}@media(max-width:820px){.workspace{grid-template-columns:1fr}.workspace aside{border-left:0;border-top:1px solid #dfe4e8}.workspace aside{overflow:visible}}
-</style>
