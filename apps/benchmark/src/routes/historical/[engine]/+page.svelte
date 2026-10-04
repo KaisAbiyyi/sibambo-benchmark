@@ -10,21 +10,24 @@
 	import { saveRun } from '$lib/research/dataset';
 	import { createRunObservation } from '$lib/research/observations';
 	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
+	import { loadedModelTabTitle as resolveLoadedModelTabTitle } from '$lib/model-tab-title';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode } from '@sibambo/viewport';
 
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
+	const defaultTitle = $derived(engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark');
 	const engineNames: Record<HistoricalEngine, string> = { e1: 'Tiered JSON 2.0', e2: 'Canonical JSON v3', e3: 'CleanPKG 1.0' };
 	type LoadedHistoricalState = {
 		result: Awaited<ReturnType<typeof loadHistoricalInWorker>> | null; run: BenchmarkRun | null;
-		viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; hostChildren: Node[];
+		modelTabTitle: string | null; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; hostChildren: Node[];
 		loadStartedAt: number; buildStartedAt: number;
 	};
 	let sourceFile = $state<File | null>(null);
 	let sidecarFile = $state<File | null>(null);
 	let result = $state.raw<Awaited<ReturnType<typeof loadHistoricalInWorker>> | null>(null);
 	let run = $state.raw<BenchmarkRun | null>(null);
+	let modelTabTitle = $state<string | null>(null);
 	let viewport = $state.raw<PreparedSceneViewport | null>(null);
 	let viewportHost = $state<HTMLDivElement | null>(null);
 	let sourceInput: HTMLInputElement;
@@ -64,14 +67,15 @@
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
 		result = null; run = null;
+		modelTabTitle = null;
 		ready = false; saved = false;
 	}
 	function snapshotLoadedState(): LoadedHistoricalState {
-		return { result, run, viewport, ready, saved, hostChildren: viewportHost ? Array.from(viewportHost.childNodes) : [], loadStartedAt, buildStartedAt };
+		return { result, run, modelTabTitle, viewport, ready, saved, hostChildren: viewportHost ? Array.from(viewportHost.childNodes) : [], loadStartedAt, buildStartedAt };
 	}
 	function restoreLoadedState(snapshot: LoadedHistoricalState) {
 		if (viewport && viewport !== snapshot.viewport) viewport.dispose();
-		result = snapshot.result; run = snapshot.run; viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved;
+		result = snapshot.result; run = snapshot.run; modelTabTitle = snapshot.modelTabTitle; viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved;
 		loadStartedAt = snapshot.loadStartedAt; buildStartedAt = snapshot.buildStartedAt;
 		if (viewportHost) viewportHost.replaceChildren(...snapshot.hostChildren);
 		if (snapshot.viewport && snapshot.run) armViewportReadiness(snapshot.viewport, snapshot.run.id, snapshot.loadStartedAt, snapshot.buildStartedAt);
@@ -234,6 +238,7 @@
 			const previousViewport = loadSnapshot?.viewport;
 			viewport = nextViewport;
 			if (run) armViewportReadiness(nextViewport, run.id, loadStartedAt, buildStartedAt);
+			modelTabTitle = resolveLoadedModelTabTitle({ selectedFileName: file.name }, defaultTitle);
 			if (previousViewport && previousViewport !== nextViewport) previousViewport.dispose();
 			loadSnapshot = null;
 		} catch (cause) {
@@ -287,7 +292,7 @@
 	onDestroy(() => { generation += 1; controller?.abort(); viewport?.dispose(); });
 </script>
 
-<svelte:head><title>{engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark'}</title><meta name="description" content="Capture local historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
+<svelte:head><title>{modelTabTitle ?? defaultTitle}</title><meta name="description" content="Capture local historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
 
 <main data-app="benchmark-historical" class:loaded-model={Boolean(result && run)}>
 	<BenchmarkHeader current="historical" historicalEngine={engine ?? 'e1'} />
