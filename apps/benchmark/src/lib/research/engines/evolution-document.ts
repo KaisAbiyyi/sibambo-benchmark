@@ -743,20 +743,30 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 			const triangleStart = triangleOffsets[faceIndex];
 			const triangleEnd = triangleOffsets[faceIndex + 1];
 			if (triangleStart === undefined || triangleEnd === undefined || triangleEnd < triangleStart) throw new Error(`Evolution E3 mesh ${meshIndex} has invalid triangle offsets.`);
-			return {
-				...structuredCloneJson(metadata),
+			const metadataCopy = structuredCloneJson(metadata);
+			delete metadataCopy.front_uv_loop_lengths;
+			delete metadataCopy.back_uv_loop_lengths;
+			const face: Record<string, unknown> = {
+				...metadataCopy,
 				outer: outerIndices.slice(outerOffsets[faceIndex], outerOffsets[faceIndex + 1]),
 				holes,
 				triangles: triangles.slice(triangleStart, triangleEnd),
 				normal: normals.slice(faceIndex * 3, faceIndex * 3 + 3),
 				area_m2: areas[faceIndex],
 				front_material_id: materialIdAt(materialIds, frontMaterials[faceIndex]),
-				back_material_id: materialIdAt(materialIds, backMaterials[faceIndex]),
-				uv: {
-					front_outer: frontLoops[0], front_holes: frontLoops.slice(1),
-					back_outer: backLoops[0], back_holes: backLoops.slice(1)
-				}
+				back_material_id: materialIdAt(materialIds, backMaterials[faceIndex])
 			};
+			const uv: Record<string, unknown> = {};
+			if (numberArray(metadata.front_uv_loop_lengths, 'front UV loop lengths').length > 0) {
+				uv.front_outer = frontLoops[0];
+				uv.front_holes = frontLoops.slice(1);
+			}
+			if (numberArray(metadata.back_uv_loop_lengths, 'back UV loop lengths').length > 0) {
+				uv.back_outer = backLoops[0];
+				uv.back_holes = backLoops.slice(1);
+			}
+			if (Object.keys(uv).length > 0) face.uv = uv;
+			return face;
 		});
 		const edges = asArray(mesh.edge_metadata).map((metadata, edgeIndex) => ({
 			...structuredCloneJson(metadata),

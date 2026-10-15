@@ -8,7 +8,7 @@ import type { EnginePolicy } from '../index';
  * This value is refreshed from the built package manifest during delivery.
  */
 export const EVOLUTION_FIDELITY_V1_SOURCE_TREES = [
-	'ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0'
+	'a8e93d2ced6212df96806b49e649e87fe383eef08a2a91c88cb8951d3532b47d'
 ] as const;
 
 const modernProfiles = ['visual', 'research', 'exact'] as const;
