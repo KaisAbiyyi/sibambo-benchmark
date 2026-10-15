@@ -1,6 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { admitHistoricalFile } from '../src/lib/research/historical-admission';
-import { bytesFor, provenanceFor } from './helpers/research-fixtures';
+import { strToU8 } from 'fflate';
+import {
+	bytesFor,
+	CURRENT_EVOLUTION_SOURCE_TREE_SHA256,
+	evolutionCanonicalFixture,
+	evolutionE1Fixture,
+	provenanceFor,
+	RESEARCH_FIXTURE_LABEL
+} from './helpers/research-fixtures';
 
 const file = (bytes: Uint8Array, name = 'chosen-input.data') => new File([Uint8Array.from(bytes).buffer], name, { type: 'application/octet-stream' });
 
@@ -42,5 +50,31 @@ describe('Benchmark historical engine admission', () => {
 		const bytes = bytesFor('e3');
 		const sidecar = await provenanceFor('e2', bytes);
 		await expect(admitHistoricalFile(file(bytes, 'historical.json'), 'e2', sidecar)).rejects.toThrow(/JSON/);
+	});
+
+	test('matches current E1 Evolution provenance by source-tree identity', async () => {
+		const bytes = strToU8(JSON.stringify(evolutionE1Fixture('exact')));
+		const sidecar = await provenanceFor('e1', bytes);
+		sidecar.artifact.profile = 'exact';
+		sidecar.producer = { label: RESEARCH_FIXTURE_LABEL, sourceTreeSha256: CURRENT_EVOLUTION_SOURCE_TREE_SHA256 };
+		const admitted = await admitHistoricalFile(file(bytes, 'modern-e1.json'), 'e1', sidecar);
+		expect(admitted.provenance).toEqual(sidecar);
+		expect(admitted.profile).toBe('exact');
+	});
+
+	test('matches current E2 Evolution provenance and rejects another source tree', async () => {
+		const bytes = strToU8(JSON.stringify(evolutionCanonicalFixture('research')));
+		const sidecar = await provenanceFor('e2', bytes);
+		sidecar.artifact.profile = 'research';
+		sidecar.producer = { label: RESEARCH_FIXTURE_LABEL, sourceTreeSha256: CURRENT_EVOLUTION_SOURCE_TREE_SHA256 };
+		const admitted = await admitHistoricalFile(file(bytes, 'modern-e2.json'), 'e2', sidecar);
+		expect(admitted.provenance).toEqual(sidecar);
+		expect(admitted.profile).toBe('research');
+
+		const wrongTree = structuredClone(sidecar);
+		wrongTree.producer = { label: RESEARCH_FIXTURE_LABEL, sourceTreeSha256: 'f'.repeat(64) };
+		const fallback = await admitHistoricalFile(file(bytes, 'modern-e2.json'), 'e2', wrongTree);
+		expect(fallback.provenance).toBeNull();
+		expect(fallback.evidenceIssue).toMatch(/producer/i);
 	});
 });

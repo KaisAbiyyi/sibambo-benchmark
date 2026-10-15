@@ -1,0 +1,116 @@
+{
+  "schemaVersion": "sibambo-evolution-ruby-fixtures-v1",
+  "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+  "generatedBy": "tools/history/generate_evolution_profile_fixtures.rb",
+  "synthetic": true,
+  "rows": [
+    {
+      "engine": "e1",
+      "profile": "visual",
+      "file": "ruby-e1-visual.json",
+      "bytes": 8206,
+      "sha256": "bd8b6668bf8be35612e7f4a4650dd74c879c9779b0242bb552f67e5515dde678",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e1",
+      "profile": "research",
+      "file": "ruby-e1-research.json",
+      "bytes": 8210,
+      "sha256": "0d9fde2181b08b53a46e1010e32c2b8bdd9962b921253486a1166b3a6e355885",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e1",
+      "profile": "exact",
+      "file": "ruby-e1-exact.json",
+      "bytes": 8204,
+      "sha256": "bcc222e673f067adee75e41a7e171a8887ef1b9b1a16b016e6ae7e208f6de1c7",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e2",
+      "profile": "visual",
+      "file": "ruby-e2-visual.json.gz",
+      "bytes": 2067,
+      "sha256": "a2fee54f5a37858d93fef03264ca0634eba3019b57e2fd363e041826f132963d",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e2",
+      "profile": "research",
+      "file": "ruby-e2-research.json.gz",
+      "bytes": 2068,
+      "sha256": "1d0add26043ad61d0cbb6796a9fb2389b18d8b97342668b517c991bedf70b590",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e2",
+      "profile": "exact",
+      "file": "ruby-e2-exact.json.gz",
+      "bytes": 2065,
+      "sha256": "3cbf4b27fad9bb7bc9d56aa1ac769947e4a9bc48134899a9c385103808160d15",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e3",
+      "profile": "visual",
+      "file": "ruby-e3-visual.cleanpkg",
+      "bytes": 2799,
+      "sha256": "66e9795f90bd7cfb275a7cd1bf408af9800740de0c0414a3a5a37cf43a9b325b",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e3",
+      "profile": "research",
+      "file": "ruby-e3-research.cleanpkg",
+      "bytes": 2801,
+      "sha256": "11428451adc1515b0790661ae22e83146e8f9067d04e0a712d572fc594683f8d",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    },
+    {
+      "engine": "e3",
+      "profile": "exact",
+      "file": "ruby-e3-exact.cleanpkg",
+      "bytes": 2798,
+      "sha256": "bfc0e7fa7c583fde45cb8bb79d883c97089a2461cbc5091996ca469989a49c01",
+      "sourceTreeSha256": "ebfa936e6b202eac40f01dc8566d55e00c265032857f4f38b92d1610693024d0",
+      "occurrences": 2,
+      "assets": 1,
+      "scenes": 2,
+      "clipPlanes": 1
+    }
+  ]
+}

@@ -3,6 +3,10 @@
 	"version": "0.1.0",
 	"private": true,
 	"type": "module",
-	"exports": { ".": "./src/index.ts", "./policies/e4-v1": "./src/policies/e4-v1.ts" },
+	"exports": {
+		".": "./src/index.ts",
+		"./policies/e4-v1": "./src/policies/e4-v1.ts",
+		"./policies/evolution-fidelity-v1": "./src/policies/evolution-fidelity-v1.ts"
+	},
 	"dependencies": { "@sibambo/contracts": "workspace:*" }
 }

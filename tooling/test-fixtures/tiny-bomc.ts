@@ -4,7 +4,7 @@ import { crc32 } from '../../packages/e4-import/src/container';
 
 type SectionInput = { type: number; bytes: Uint8Array; count: number; compress?: boolean };
 
-export function makeTinyBomc12(options: { faceSurfaceCode?: number; faceRoleCode?: number; modelName?: string; sourceFileName?: string } = {}): Uint8Array {
+export function makeTinyBomc12(options: { faceSurfaceCode?: number; faceRoleCode?: number; modelName?: string; sourceFileName?: string; profile?: 'exact' | 'research' | 'visual' } = {}): Uint8Array {
 	const strings = stringSection([options.modelName ?? 'model', options.sourceFileName ?? 'tiny-browser-test.bomc']);
 	const positions = positionBlock(2, packF32([0, 0, 0, 2, 0, 0, 0, 2, 0]), [0, 0, 0], [0, 0, 0], 3);
 	const topology = topologyBlock([0, 1, 2], [0, 1, 2]);
@@ -26,8 +26,9 @@ export function makeTinyBomc12(options: { faceSurfaceCode?: number; faceRoleCode
 	);
 	const encoding = new Uint8Array(76);
 	const encodingView = new DataView(encoding.buffer);
+	const profileCode = options.profile === 'research' ? 2 : options.profile === 'visual' ? 3 : 1;
 	encodingView.setUint16(0, 1, true);
-	encodingView.setUint8(2, 1); // Exact profile.
+	encodingView.setUint8(2, profileCode);
 	encodingView.setBigUint64(4, 0n, true);
 	encodingView.setFloat64(12, 0, true);
 	encodingView.setFloat64(20, 0, true);
@@ -36,7 +37,7 @@ export function makeTinyBomc12(options: { faceSurfaceCode?: number; faceRoleCode
 	encodingView.setFloat64(44, 0, true);
 	encodingView.setFloat64(52, 0, true);
 	encodingView.setFloat64(60, 0.00001, true);
-	encodingView.setUint8(68, 1);
+	encodingView.setUint8(68, profileCode);
 	encodingView.setUint8(69, 1);
 	encodingView.setUint8(70, 1);
 	encodingView.setUint8(71, 1);

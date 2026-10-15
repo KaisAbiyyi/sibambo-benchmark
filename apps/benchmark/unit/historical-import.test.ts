@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { strToU8, unzipSync, zipSync, Unzip } from 'fflate';
-import { bytesFor } from './helpers/research-fixtures';
+import { bytesFor, evolutionCanonicalFixture, evolutionE1Fixture, evolutionE3Fixture } from './helpers/research-fixtures';
 import { importHistoricalModel } from '../src/lib/research/historical-import';
 import { canonicalV3ToLegacyBom, validateCanonicalV3 } from '../src/lib/research/engines/canonical-v3';
 import { CleanPackageLoader, createBoundedDeflateInputStream } from '../src/lib/research/engines/cleanpkg/clean-package-loader';
@@ -174,8 +174,9 @@ describe('Benchmark historical engine adapters', () => {
 
 	test('E2 preserves canonical instance transforms and uses the historical profile', async () => {
 		const json = new TextEncoder().encode(JSON.stringify(e2Document()));
-		const result = await importHistoricalModel('e2', json, 'sample.json', 'canonical');
-		expect(result.counts.faces).toBe(2);
+			const result = await importHistoricalModel('e2', json, 'sample.json', 'canonical');
+			expect(result.diagnostics.sourceProfile).toBe('canonical');
+			expect(result.counts.faces).toBe(2);
 		expect(result.counts.instances).toBe(2);
 		const positionBuffer = result.preparedRuntimeScene.meshes[0].positions;
 		expect(Math.max(...positionBuffer)).toBe(3);
@@ -200,6 +201,62 @@ describe('Benchmark historical engine adapters', () => {
 		const invalid = new TextEncoder().encode(JSON.stringify({ schema_version: '2.1', export_level: 'standard', entities: [] }));
 		await expect(importHistoricalModel('e1', invalid, 'sample.json', 'standard')).rejects.toThrow(/schema 2\.0/);
 	});
+
+	test('E1 Evolution 2.2 loads Exact geometry, scenes, and clip planes directly', async () => {
+		const bytes = strToU8(JSON.stringify(evolutionE1Fixture('exact')));
+		const result = await importHistoricalModel('e1', bytes, 'modern-e1.json', 'exact');
+		expect(result.diagnostics.sourceProfile).toBe('exact');
+		expect(result.counts.faces).toBe(1);
+		expect(result.scenes.map((scene) => scene.id)).toEqual(['scene:fixture']);
+		expect(result.activeSceneId).toBe('scene:fixture');
+		expect(result.clipPlanes).toHaveLength(1);
+		expect(result.preparedRuntimeScene.groups[0].batchPositions?.slice(0, 9)).toEqual(new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, -1]));
+	});
+
+	test('E2 Evolution 3.1 bypasses legacy conversion and preserves current scenes', async () => {
+		const bytes = strToU8(JSON.stringify(evolutionCanonicalFixture('research')));
+		const result = await importHistoricalModel('e2', bytes, 'modern-e2.json', 'research');
+		expect(result.diagnostics.sourceProfile).toBe('research');
+		expect(result.counts.instances).toBe(1);
+		expect(result.scenes).toHaveLength(1);
+		expect(result.clipPlanes[0].originM[0]).toBe(0);
+		expect(result.clipPlanes[0].originM[1]).toBe(0.25);
+		expect(result.clipPlanes[0].originM[2]).toBeCloseTo(0);
+		expect(result.preparedRuntimeScene.groups[0].occurrenceHandles).toEqual(['node:root/node:a']);
+	});
+
+	test('E3 Evolution 1.1 is version-sniffed from a file-only CleanPKG and decoded as Float64 sections', async () => {
+		const result = await importHistoricalModel('e3', evolutionE3Fixture('visual'), 'modern-e3.cleanpkg', 'cleanpkg');
+		expect(result.diagnostics.sourceProfile).toBe('visual');
+		expect(result.counts.faces).toBe(1);
+		expect(result.counts.instances).toBe(1);
+		expect(result.scenes).toHaveLength(1);
+		expect(result.clipPlanes).toHaveLength(1);
+		expect(result.preparedRuntimeScene.groups[0].indices.length).toBe(3);
+	});
+
+	for (const profile of ['visual', 'research', 'exact'] as const) {
+		for (const engine of ['e1', 'e2', 'e3'] as const) {
+			test(`${engine.toUpperCase()} Evolution ${profile} preserves profile, texture appearance, scene and clip state`, async () => {
+				const bytes = engine === 'e1'
+					? strToU8(JSON.stringify(evolutionE1Fixture(profile)))
+					: engine === 'e2'
+						? strToU8(JSON.stringify(evolutionCanonicalFixture(profile)))
+						: evolutionE3Fixture(profile);
+				const result = await importHistoricalModel(engine, bytes, `modern-${engine}.data`, profile);
+				expect(result.diagnostics.sourceProfile).toBe(profile);
+				expect(result.appearance.assets).toHaveLength(1);
+				expect(result.appearance.assets[0].path).toBe('assets/tex-fixture.png');
+				expect(result.appearance.materials).toHaveLength(1);
+				expect(result.appearance.materials[0].baseColorRgba).toEqual([12, 34, 56, 128]);
+				expect(result.appearance.materials[0].opacity).toBe(0.5);
+				expect(result.appearance.materials[0].textureAsset).toBe('assets/tex-fixture.png');
+				expect(result.scenes.map((scene) => scene.id)).toEqual(['scene:fixture']);
+				expect(result.activeSceneId).toBe('scene:fixture');
+				expect(result.clipPlanes).toHaveLength(1);
+			});
+		}
+	}
 
 	test('E3 rejects a generic ZIP that does not contain a CleanPKG manifest', async () => {
 		const genericZip = strToU8('not-a-real-archive');

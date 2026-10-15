@@ -1,20 +1,22 @@
 import { Box3, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { EngineFormat, EngineId, PartKey, Point3 } from '@sibambo/contracts';
+import type { ClipPlaneRecord, SceneProfile } from '@sibambo/contracts';
 import type { PreparedRuntimeGeometryGroup, PreparedRuntimeGeometryScene } from '@sibambo/scene-runtime/types';
 import { isCanonicalV3, validateCanonicalV3, canonicalV3ToLegacyBom, type CanonicalV3 } from './engines/canonical-v3';
 import type { BomEntity, BomModelJson, BomVector } from './engines/legacy-document';
 import { CleanPackageLoader } from './engines/cleanpkg/clean-package-loader';
+import { isEvolutionE1, isEvolutionE2, loadEvolutionCanonical, loadEvolutionE1, loadEvolutionE3 } from './engines/evolution-document';
 
 export type HistoricalEngine = Extract<EngineId, 'e1' | 'e2' | 'e3'>;
-export type HistoricalProfile = 'visual' | 'standard' | 'full' | 'canonical' | 'cleanpkg';
+export type HistoricalProfile = 'visual' | 'standard' | 'full' | 'canonical' | 'cleanpkg' | 'research' | 'exact';
 export type HistoricalImportedModel = {
 	preparedRuntimeScene: PreparedRuntimeGeometryScene;
 	appearance: { materials: Array<{ id: string; index: number; name?: string; baseColorRgba?: [number, number, number, number]; opacity: number; colorSpace: string; textureAsset?: string; textureWidthM?: number; textureHeightM?: number }>; assets: Array<{ path: string; bytes: Uint8Array }> };
 	counts: { faces: number; entities: number | null; instances: number | null; meshes: number };
 	diagnostics: { format: EngineFormat; sourceProfile: string; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown> };
-	scenes: [];
-	activeSceneId: null;
-	clipPlanes: [];
+	scenes: SceneProfile[];
+	activeSceneId: string | null;
+	clipPlanes: ClipPlaneRecord[];
 };
 
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
@@ -30,8 +32,25 @@ type HistoricalFace = { id: string; surface: string; color?: string; textureName
 export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile?: HistoricalProfile): Promise<HistoricalImportedModel> {
 	if (input.byteLength > MAX_INPUT_BYTES) throw new Error('Historical model exceeds the 256 MiB input limit.');
 	if (engine === 'e3') {
-		if (profile !== 'cleanpkg') throw new Error('E3 requires the cleanpkg profile.');
 		if (!isZip(input)) throw new Error('E3 requires a CleanPKG ZIP container.');
+		let modernGraph: Awaited<ReturnType<typeof loadEvolutionE3>> | null = null;
+		if (profile === 'visual' || profile === 'research' || profile === 'exact') modernGraph = await loadEvolutionE3(input);
+		else {
+			try { modernGraph = await loadEvolutionE3(input); }
+			catch (cause) {
+				if (!(cause instanceof Error) || !cause.message.includes('requires CleanPKG 1.1.0')) throw cause;
+			}
+		}
+		if (modernGraph) {
+			const graph = modernGraph;
+			const modern = loadEvolutionCanonical(graph, 'e3');
+			if ((profile === 'visual' || profile === 'research' || profile === 'exact') && modern.profile !== profile) throw new Error('E3 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+				diagnostics: { format: 'cleanpkg', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations, cleanpkg: { version: modern.diagnostics.version } }
+			};
+		}
+		if (profile !== 'cleanpkg') throw new Error('E3 requires cleanpkg for legacy 1.0 or visual/research/exact for Evolution 1.1.');
 		const result = await new CleanPackageLoader().load(input, sourceName);
 		if (!result.preparedRuntimeScene.groups.length) throw new Error('CleanPKG contains no renderable geometry.');
 		const definitionSurfaceCount = result.manifest.definitions?.reduce((sum, definition) => sum + (definition.geometry?.binary?.surface_count ?? 0), 0) ?? 0;
@@ -54,11 +73,27 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 	let instanceCount: number | null = null;
 	let entityCount: number | null = null;
 	if (engine === 'e1') {
+		if (isEvolutionE1(document)) {
+			const modern = loadEvolutionE1(document);
+			if (profile !== undefined && modern.profile !== profile) throw new Error('E1 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+				diagnostics: { format: 'tiered-json', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations }
+			};
+		}
 		if (!isRecord(document) || document.schema_version !== '2.0' || !['visual', 'standard', 'full'].includes(String(document.export_level))) throw new Error('E1 requires its historical tiered JSON schema 2.0.');
 		if (profile !== undefined && document.export_level !== profile) throw new Error('E1 export profile does not match the provenance sidecar.');
 		if (!Array.isArray(document.entities)) throw new Error('E1 requires an entities array.');
 		parsed = document as BomModelJson;
 	} else {
+		if (isEvolutionE2(document)) {
+			const modern = loadEvolutionCanonical(document, 'e2');
+			if (profile !== undefined && modern.profile !== profile) throw new Error('E2 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+				diagnostics: { format: 'canonical-v3', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations }
+			};
+		}
 		if (profile !== 'canonical') throw new Error('E2 requires the canonical profile.');
 		if (!isCanonicalV3(document)) throw new Error('E2 requires BOM Engine Canonical v3.');
 		const errors = validateCanonicalV3(document);
@@ -74,9 +109,9 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 		preparedRuntimeScene: scene,
 		appearance: { materials: [], assets: [] },
 		counts: { faces: faces.length, entities: entityCount, instances: instanceCount, meshes: scene.meshes.length },
-		diagnostics: {
-			format: engine === 'e1' ? 'tiered-json' : 'canonical-v3',
-			sourceProfile: String(parsed.export_level ?? profile),
+			diagnostics: {
+				format: engine === 'e1' ? 'tiered-json' : 'canonical-v3',
+				sourceProfile: engine === 'e2' ? 'canonical' : String(parsed.export_level ?? profile),
 			textureReferences: faces.filter((face) => face.textureName).length,
 			limitations: [
 				...(engine === 'e1' ? ['E1 native entity and component instance counts are unavailable and are exported as N/A.'] : []),

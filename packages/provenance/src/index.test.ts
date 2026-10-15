@@ -32,4 +32,20 @@ describe('provenance leaf package', () => {
 		const wrongProfile = provenance(); wrongProfile.artifact.profile = 'legacy';
 		expect(() => validateProvenance(wrongProfile, policy)).toThrow('Profile is not valid');
 	});
+
+	test('uses caller-owned source-tree policy for a modern E1 artifact', () => {
+		const e1Policy: EnginePolicy = {
+			engine: 'e1', format: 'tiered-json', profiles: ['visual', 'research', 'exact'],
+			producer: { sourceTreeSha256: ['d'.repeat(64)] }
+		};
+		const record = {
+			...provenance(),
+			engine: 'e1' as const,
+			artifact: { sha256: 'e'.repeat(64), bytes: 256, format: 'tiered-json' as const, profile: 'research' },
+			producer: { label: 'current runtime', sourceTreeSha256: 'd'.repeat(64) }
+		};
+		expect(validateProvenance(record, e1Policy).producer.sourceTreeSha256).toBe('d'.repeat(64));
+		const mismatch = structuredClone(record); mismatch.producer.sourceTreeSha256 = 'f'.repeat(64);
+		expect(() => validateProvenance(mismatch, e1Policy)).toThrow(/Unrecognized E1 producer/);
+	});
 });

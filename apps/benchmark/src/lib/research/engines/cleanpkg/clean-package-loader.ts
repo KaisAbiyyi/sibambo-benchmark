@@ -51,7 +51,7 @@ export type CleanPackageDiagnostics = {
 
 type BenchmarkCleanFace = RenderFaceRecord & { category?: string };
 
-type CleanPackageLimits = { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number };
+export type CleanPackageLimits = { maxEntryCount: number; maxEntryUncompressedBytes: number; maxTotalUncompressedBytes: number };
 type CleanPackageLoadOptions = { researchOnly?: boolean; limits?: Partial<CleanPackageLimits> };
 const CLEANPKG_DEFLATE_INPUT_CHUNK_BYTES = 64;
 const DEFAULT_CLEAN_PACKAGE_LIMITS: CleanPackageLimits = {
@@ -1175,6 +1175,10 @@ function resolveCleanPackageLimits(overrides: Partial<CleanPackageLimits> = {}):
 		maxEntryUncompressedBytes: lowerPositiveLimit(overrides.maxEntryUncompressedBytes, DEFAULT_CLEAN_PACKAGE_LIMITS.maxEntryUncompressedBytes),
 		maxTotalUncompressedBytes: lowerPositiveLimit(overrides.maxTotalUncompressedBytes, DEFAULT_CLEAN_PACKAGE_LIMITS.maxTotalUncompressedBytes)
 	};
+}
+
+export async function unzipCleanPackageEntries(input: Uint8Array, overrides: Partial<CleanPackageLimits> = {}) {
+	return unzipCleanPackage(input, resolveCleanPackageLimits(overrides));
 }
 
 function lowerPositiveLimit(value: number | undefined, hardLimit: number) {

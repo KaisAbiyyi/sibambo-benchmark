@@ -37,9 +37,13 @@ export function validateProvenance(value: unknown, policy: EnginePolicy): Resear
 	if (!nonempty(p.producer?.label) || !nonempty(p.model?.id) || !nonempty(p.capture?.id) || !nonempty(p.capture?.evidence) || !nonempty(p.capture?.exportedAt) || !Number.isFinite(Date.parse(p.capture.exportedAt)) || !['operator-attested', 'exporter-capture'].includes(p.capture.method)) {
 		throw new Error('Incomplete provenance: producer, model, capture date, method and evidence source are required.');
 	}
-	const producerAllowed = policy.engine === 'e4'
-		? Boolean(p.producer.sourceTreeSha256 && policy.producer.sourceTreeSha256?.includes(p.producer.sourceTreeSha256))
-		: Boolean(p.producer.commitSha && policy.producer.commitSha?.includes(p.producer.commitSha));
+		const sourcePolicy = policy.producer.sourceTreeSha256;
+		const commitPolicy = policy.producer.commitSha;
+		const producerAllowed = sourcePolicy?.length
+			? Boolean(p.producer.sourceTreeSha256 && sourcePolicy.includes(p.producer.sourceTreeSha256))
+			: commitPolicy?.length
+				? Boolean(p.producer.commitSha && commitPolicy.includes(p.producer.commitSha))
+				: false;
 	if (!producerAllowed) {
 		throw new Error(`Unrecognized ${policy.engine.toUpperCase()} producer identity. Historical snapshots and E4 source trees must be explicitly registered.`);
 	}
