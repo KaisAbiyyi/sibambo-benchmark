@@ -11,6 +11,9 @@ const MAX_TRIANGLES = 8_000_000;
 const MAX_COORDINATE = 100_000;
 const MISSING_U32 = 0xffff_ffff;
 const IDENTITY = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const FRONT_TRIANGLE_ORDER = [0, 1, 2] as const;
+const BACK_TRIANGLE_ORDER = [0, 2, 1] as const;
+const NATIVE_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 const AXIS_TO_THREE = new Matrix4().set(
 	1, 0, 0, 0,
 	0, 0, 1, 0,
@@ -22,6 +25,7 @@ const AXIS_FROM_THREE = AXIS_TO_THREE.clone().invert();
 type Json = Record<string, unknown>;
 type Vec3 = [number, number, number];
 type ModernEvolutionEngine = 'e1' | 'e2' | 'e3';
+type NumericValues = number[] | Float64Array | Uint32Array | Int32Array;
 
 export type EvolutionDocumentLoadResult = {
 	preparedRuntimeScene: PreparedRuntimeGeometryScene;
@@ -31,14 +35,14 @@ export type EvolutionDocumentLoadResult = {
 	scenes: SceneProfile[];
 	activeSceneId: string | null;
 	clipPlanes: ClipPlaneRecord[];
-	diagnostics: { textureReferences: number; limitations: string[]; version: string };
+	diagnostics: { textureReferences: number; limitations: string[]; version: string; solidPreparationPasses: number };
 };
 
 type CanonicalGraph = Json & {
 	evolution: Json;
 	tags?: Json[];
 	materials?: Json[];
-	transforms?: unknown[][];
+	transforms?: unknown[];
 	meshes?: Json[];
 	definitions?: Json[];
 	nodes?: Json[];
@@ -48,7 +52,6 @@ type CanonicalGraph = Json & {
 };
 
 type RuntimeOccurrence = {
-	worldSketch: Matrix4;
 	worldThree: Matrix4;
 	handle: string;
 	definitionId: string;
@@ -93,7 +96,7 @@ export function loadEvolutionE1(document: Json): EvolutionDocumentLoadResult {
 	const assets = decodeJsonAssets(asArray(document.assets));
 	const tagIds = stringIds(asArray(document.tags));
 	const nodeIds: string[] = [];
-	collectE1NodeIds(asArray(document.entities), nodeIds, 0);
+	collectE1NodeIds(asArray(document.entities), nodeIds, new Set(), 0);
 	const nodeIndex = new Map(nodeIds.map((id, index) => [id, index]));
 	const tagIndex = new Map(tagIds.map((id, index) => [id, index]));
 	const built = buildE1PreparedScene(document, materials, nodeIndex, tagIndex);
@@ -110,7 +113,8 @@ export function loadEvolutionE1(document: Json): EvolutionDocumentLoadResult {
 		diagnostics: {
 			textureReferences: materials.runtime.filter((material) => material.textureAsset).length,
 			limitations: built.fallbackCount ? [`${built.fallbackCount} image/text fallback nodes are retained as metadata but are not drawn by the historical Benchmark viewport.`] : [],
-			version: '2.2'
+				version: '2.2',
+				solidPreparationPasses: built.solidPreparationPasses
 		}
 	};
 }
@@ -138,7 +142,8 @@ export function loadEvolutionCanonical(graph: CanonicalGraph, engine: Extract<Mo
 		diagnostics: {
 			textureReferences: materials.runtime.filter((material) => material.textureAsset).length,
 			limitations: built.fallbackCount ? [`${built.fallbackCount} image/text fallback nodes are retained as metadata but are not drawn by the historical Benchmark viewport.`] : [],
-			version: engine === 'e2' ? '3.1.0' : '1.1.0'
+				version: engine === 'e2' ? '3.1.0' : '1.1.0',
+				solidPreparationPasses: built.solidPreparationPasses
 		}
 	};
 }
@@ -316,8 +321,16 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 	}
 	const nodes = asArray(graph.nodes);
 	const nodesById = new Map<string, Json>();
-	nodes.forEach((node, index) => nodesById.set(nonemptyString(node.id, `node ${index} id`), node));
+	const nodeIndexByObject = new Map<Json, number>();
+	let rootNode: Json | undefined;
+	let rootCount = 0;
+	nodes.forEach((node, index) => {
+		nodesById.set(nonemptyString(node.id, `node ${index} id`), node);
+		nodeIndexByObject.set(node, index);
+		if (node.kind === 'root') { rootNode = node; rootCount += 1; }
+	});
 	const transforms = Array.isArray(graph.transforms) ? graph.transforms : [];
+	const transformMatrices = transforms.map((transform, index) => canonicalTransformRow(transform, index));
 	const occurrencesByDefinition = new Map<string, RuntimeOccurrence[]>();
 	const parentIndices: number[] = [];
 	const instanceIndices: number[] = [];
@@ -325,13 +338,16 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 	let instanceCount = 0;
 	let fallbackCount = 0;
 	let visitedNodes = 0;
+	const definitionPath = new Set<string>();
 
-	const visitNode = (node: Json, parentWorld: Matrix4, parentHierarchy: number, depth: number, path: string, definitionStack: Set<string>) => {
+	const visitNode = (node: Json, parentWorld: Matrix4, parentHierarchy: number, depth: number, path: string) => {
 		if (depth > MAX_DEPTH) throw new Error(`Evolution canonical hierarchy exceeds ${MAX_DEPTH} levels.`);
 		if (++visitedNodes > MAX_NODES) throw new Error(`Evolution canonical hierarchy exceeds ${MAX_NODES.toLocaleString('en-US')} occurrences.`);
 		const nodeId = nonemptyString(node.id, 'node id');
-		const nodeIndex = nodes.indexOf(node);
-		const local = canonicalTransform(transforms, node.transform_id);
+		const nodeIndex = nodeIndexByObject.get(node) ?? -1;
+		const transformIndex = integer(node.transform_id ?? 0, `node '${nodeId}' transform index`);
+		const local = transformMatrices[transformIndex];
+		if (!local) throw new Error(`Evolution transform ${transformIndex} is missing.`);
 		const worldSketch = parentWorld.clone().multiply(local);
 		const hierarchyIndex = parentIndices.length;
 		const tagId = optionalString(node.tag_id);
@@ -343,12 +359,11 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 			if (node.kind === 'image' || node.kind === 'text') fallbackCount += 1;
 			return;
 		}
-		if (definitionStack.has(definitionId)) throw new Error(`Evolution canonical definition cycle detected at '${definitionId}'.`);
+		if (definitionPath.has(definitionId)) throw new Error(`Evolution canonical definition cycle detected at '${definitionId}'.`);
 		const definition = definitions.get(definitionId);
 		if (!definition) throw new Error(`Evolution canonical node '${nodeId}' references missing definition '${definitionId}'.`);
 		const handle = path ? `${path}/${nodeId}` : nodeId;
 		const occurrence: RuntimeOccurrence = {
-			worldSketch,
 			worldThree: sketchMatrixToThree(worldSketch),
 			handle,
 			definitionId,
@@ -363,18 +378,32 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 		bucket.push(occurrence);
 		occurrencesByDefinition.set(definitionId, bucket);
 		if (node.kind === 'component_instance' || node.kind === 'group_instance') instanceCount += 1;
-		const nextStack = new Set(definitionStack);
-		nextStack.add(definitionId);
-		for (const childId of stringArray(definition.node_ids)) {
-			const child = nodesById.get(childId);
-			if (!child) throw new Error(`Evolution canonical definition '${definitionId}' references missing node '${childId}'.`);
-			visitNode(child, worldSketch, hierarchyIndex, depth + 1, handle, nextStack);
+		definitionPath.add(definitionId);
+		try {
+			for (const childId of stringArray(definition.node_ids)) {
+				const child = nodesById.get(childId);
+				if (!child) throw new Error(`Evolution canonical definition '${definitionId}' references missing node '${childId}'.`);
+				visitNode(child, worldSketch, hierarchyIndex, depth + 1, handle);
+			}
+		} finally {
+			definitionPath.delete(definitionId);
 		}
 	};
 
-	const roots = nodes.filter((node) => node.kind === 'root');
-	if (roots.length !== 1) throw new Error('Evolution canonical document requires exactly one root node.');
-	visitNode(roots[0], new Matrix4().identity(), -1, 0, '', new Set());
+	if (rootCount !== 1 || !rootNode) throw new Error('Evolution canonical document requires exactly one root node.');
+	visitNode(rootNode, new Matrix4().identity(), -1, 0, '');
+
+	const occurrencePartitions = new Map<string, { all: RuntimeOccurrence[]; byMaterial: Map<number, RuntimeOccurrence[]> }>();
+	for (const [definitionId, occurrences] of occurrencesByDefinition) {
+		const byMaterial = new Map<number, RuntimeOccurrence[]>();
+		for (const occurrence of occurrences) {
+			const materialIndex = resolveMaterialIndex(occurrence.materialOverrideId, materials.indexById);
+			const materialBucket = byMaterial.get(materialIndex);
+			if (materialBucket) materialBucket.push(occurrence);
+			else byMaterial.set(materialIndex, [occurrence]);
+		}
+		occurrencePartitions.set(definitionId, { all: occurrences, byMaterial });
+	}
 
 	const meshes: PreparedRuntimeGeometryMesh[] = [];
 	const groups: PreparedRuntimeGeometryGroup[] = [];
@@ -383,8 +412,8 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 	let totalVertices = 0;
 	for (const [meshIndex, mesh] of asArray(graph.meshes).entries()) {
 		const definitionId = nonemptyString(mesh.definition_id, `mesh ${meshIndex} definition id`);
-		const occurrences = occurrencesByDefinition.get(definitionId) ?? [];
-		const flatPositions = numberArray(mesh.positions_m, `mesh ${meshIndex} positions`);
+		const partition = occurrencePartitions.get(definitionId) ?? { all: [], byMaterial: new Map<number, RuntimeOccurrence[]>() };
+		const flatPositions = numericValues(mesh.positions_m, `mesh ${meshIndex} positions`);
 		if (flatPositions.length % 3 !== 0) throw new Error(`Evolution mesh ${meshIndex} positions are not XYZ triples.`);
 		const sourcePositions = new Float32Array(flatPositions.length);
 		for (let offset = 0; offset < flatPositions.length; offset += 3) {
@@ -398,18 +427,16 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 			const frontRequired = face.front_appearance_required !== false;
 			const backRequired = face.back_appearance_required === true;
 			if (frontRequired) {
-				const byMaterial = partitionOccurrences(occurrences, optionalString(face.front_material_id), materials.indexById);
-				for (const [materialIndex, materialOccurrences] of byMaterial) {
+				forEachOccurrencePartition(partition, optionalString(face.front_material_id), materials.indexById, (materialIndex, materialOccurrences) => {
 					const built = buildCanonicalFaceGroup(meshIndex, sourceFaceIndex, face, flatPositions, false, materialIndex, materialOccurrences, materials.runtime, tagIndex);
 					groups.push(built.group); totalTriangles += built.triangles;
-				}
+				});
 			}
 			if (backRequired) {
-				const byMaterial = partitionOccurrences(occurrences, optionalString(face.back_material_id), materials.indexById);
-				for (const [materialIndex, materialOccurrences] of byMaterial) {
+				forEachOccurrencePartition(partition, optionalString(face.back_material_id), materials.indexById, (materialIndex, materialOccurrences) => {
 					const built = buildCanonicalFaceGroup(meshIndex, sourceFaceIndex, face, flatPositions, true, materialIndex, materialOccurrences, materials.runtime, tagIndex);
 					groups.push(built.group); totalTriangles += built.triangles;
-				}
+				});
 			}
 		}
 	}
@@ -427,41 +454,43 @@ function buildCanonicalPreparedScene(graph: CanonicalGraph, materials: ReturnTyp
 		totalVertices
 	};
 	prepareSolidCoplanarScene(scene);
-	return { scene, faceCount, instanceCount, fallbackCount };
+	return { scene, faceCount, instanceCount, fallbackCount, solidPreparationPasses: 1 as const };
 }
 
-function partitionOccurrences(occurrences: RuntimeOccurrence[], explicitMaterialId: string | undefined, materialIndex: Map<string, number>) {
-	const buckets = new Map<number, RuntimeOccurrence[]>();
-	for (const occurrence of occurrences) {
-		const effectiveId = explicitMaterialId ?? occurrence.materialOverrideId;
-		const index = effectiveId && materialIndex.has(effectiveId) ? materialIndex.get(effectiveId)! : -1;
-		const bucket = buckets.get(index) ?? [];
-		bucket.push(occurrence);
-		buckets.set(index, bucket);
+function forEachOccurrencePartition(
+	partition: { all: RuntimeOccurrence[]; byMaterial: Map<number, RuntimeOccurrence[]> },
+	explicitMaterialId: string | undefined,
+	materialIndex: Map<string, number>,
+	visit: (materialIndex: number, occurrences: RuntimeOccurrence[]) => void
+) {
+	if (!partition.all.length) return;
+	if (explicitMaterialId !== undefined) {
+		visit(resolveMaterialIndex(explicitMaterialId, materialIndex), partition.all);
+		return;
 	}
-	return buckets;
+	for (const [index, occurrences] of partition.byMaterial) visit(index, occurrences);
 }
 
 function buildCanonicalFaceGroup(
 	meshIndex: number,
 	sourceFaceIndex: number,
 	face: Json,
-	positions: number[],
+	positions: NumericValues,
 	back: boolean,
 	materialIndex: number,
 	occurrences: RuntimeOccurrence[],
 	materials: CleanMaterialRuntime[],
 	tagIndex: Map<string, number>
 ) {
-	const triangles = numberArray(face.triangles, `mesh ${meshIndex} face ${sourceFaceIndex} triangles`).map((value) => integer(value, 'triangle vertex index'));
+	const triangles = integerValues(face.triangles, `mesh ${meshIndex} face ${sourceFaceIndex} triangles`);
 	if (triangles.length % 3 !== 0) throw new Error(`Evolution face ${sourceFaceIndex} triangle indices are not triples.`);
 	if (triangles.length / 3 > MAX_TRIANGLES) throw new Error('Evolution face exceeds the triangle budget.');
 	const uvMap = faceUvMap(face, back);
 	const batchPositions = new Float32Array(triangles.length * 3);
 	const batchUvs = uvMap ? new Float32Array(triangles.length * 2) : undefined;
 	const indices = triangles.length <= 65_535 ? new Uint16Array(triangles.length) : new Uint32Array(triangles.length);
+	const order = back ? BACK_TRIANGLE_ORDER : FRONT_TRIANGLE_ORDER;
 	for (let triangleOffset = 0; triangleOffset < triangles.length; triangleOffset += 3) {
-		const order = back ? [0, 2, 1] : [0, 1, 2];
 		for (let corner = 0; corner < 3; corner += 1) {
 			const sourceVertex = triangles[triangleOffset + order[corner]];
 			const sourceOffset = sourceVertex * 3;
@@ -478,10 +507,26 @@ function buildCanonicalFaceGroup(
 	}
 	const localBox = boundsFromPositions(batchPositions);
 	const worldBox = new Box3();
+	const transformedBox = new Box3();
 	const matrices = new Float32Array(occurrences.length * 16);
+	const occurrenceHandles = new Array<string>(occurrences.length);
+	const occurrenceDefinitionIds = new Array<string>(occurrences.length);
+	const occurrenceInstanceIds = new Array<string>(occurrences.length);
+	const occurrenceHierarchyDepths = new Uint16Array(occurrences.length);
+	const occurrenceInstanceIndices = new Uint32Array(occurrences.length);
+	const occurrenceTagIndices = new Int32Array(occurrences.length);
+	const occurrenceHierarchyIndices = new Uint32Array(occurrences.length);
 	occurrences.forEach((occurrence, occurrenceIndex) => {
 		occurrence.worldThree.toArray(matrices, occurrenceIndex * 16);
-		worldBox.union(localBox.clone().applyMatrix4(occurrence.worldThree));
+		transformedBox.copy(localBox).applyMatrix4(occurrence.worldThree);
+		worldBox.union(transformedBox);
+		occurrenceHandles[occurrenceIndex] = occurrence.handle;
+		occurrenceDefinitionIds[occurrenceIndex] = occurrence.definitionId;
+		occurrenceInstanceIds[occurrenceIndex] = occurrence.instanceId;
+		occurrenceHierarchyDepths[occurrenceIndex] = occurrence.hierarchyDepth;
+		occurrenceInstanceIndices[occurrenceIndex] = Math.max(0, occurrence.instanceIndex);
+		occurrenceTagIndices[occurrenceIndex] = occurrence.tagIndex;
+		occurrenceHierarchyIndices[occurrenceIndex] = occurrence.hierarchyIndex;
 	});
 	const material = materialIndex >= 0 ? materials[materialIndex] : undefined;
 	const center = localBox.getCenter(new Vector3());
@@ -489,6 +534,9 @@ function buildCanonicalFaceGroup(
 	const faceTagId = optionalString(face.tag_id);
 	const triangleCount = triangles.length / 3;
 	const faceArea = finiteNumber(face.area_m2 ?? 0, `face ${sourceFaceIndex} area`);
+	const sourceFaceIndicesByTriangle = new Uint32Array(triangleCount); sourceFaceIndicesByTriangle.fill(sourceFaceIndex);
+	const sourceTagIndicesByTriangle = new Uint32Array(triangleCount); sourceTagIndicesByTriangle.fill(faceTagId && tagIndex.has(faceTagId) ? tagIndex.get(faceTagId)! : MISSING_U32);
+	const sourceFaceAreasByTriangle = new Float32Array(triangleCount); sourceFaceAreasByTriangle.fill(triangleCount ? faceArea / triangleCount : faceArea);
 	const group: PreparedRuntimeGeometryGroup = {
 		key: partKey(face),
 		sourceMeshIndex: meshIndex,
@@ -498,16 +546,16 @@ function buildCanonicalFaceGroup(
 		batchPositions,
 		...(batchUvs ? { batchUvs } : {}),
 		matrices,
-		occurrenceHandles: occurrences.map((occurrence) => occurrence.handle),
-		occurrenceDefinitionIds: occurrences.map((occurrence) => occurrence.definitionId),
-		occurrenceInstanceIds: occurrences.map((occurrence) => occurrence.instanceId),
-		occurrenceHierarchyDepths: Uint16Array.from(occurrences.map((occurrence) => occurrence.hierarchyDepth)),
-		occurrenceInstanceIndices: Uint32Array.from(occurrences.map((occurrence) => Math.max(0, occurrence.instanceIndex))),
-		occurrenceTagIndices: Int32Array.from(occurrences.map((occurrence) => occurrence.tagIndex)),
-		occurrenceHierarchyIndices: Uint32Array.from(occurrences.map((occurrence) => occurrence.hierarchyIndex)),
-		sourceFaceIndicesByTriangle: Uint32Array.from({ length: triangleCount }, () => sourceFaceIndex),
-		sourceTagIndicesByTriangle: Uint32Array.from({ length: triangleCount }, () => faceTagId && tagIndex.has(faceTagId) ? tagIndex.get(faceTagId)! : MISSING_U32),
-		sourceFaceAreasByTriangle: Float32Array.from({ length: triangleCount }, () => triangleCount ? faceArea / triangleCount : faceArea),
+		occurrenceHandles,
+		occurrenceDefinitionIds,
+		occurrenceInstanceIds,
+		occurrenceHierarchyDepths,
+		occurrenceInstanceIndices,
+		occurrenceTagIndices,
+		occurrenceHierarchyIndices,
+		sourceFaceIndicesByTriangle,
+		sourceTagIndicesByTriangle,
+		sourceFaceAreasByTriangle,
 		materialIndex: material?.index,
 		materialId: material?.id,
 		materialName: material?.name,
@@ -605,7 +653,7 @@ function buildE1PreparedScene(document: Json, materials: ReturnType<typeof decod
 		totalVertices
 	};
 	prepareSolidCoplanarScene(scene);
-	return { scene, faceCount, entityCount, instanceCount, fallbackCount };
+	return { scene, faceCount, entityCount, instanceCount, fallbackCount, solidPreparationPasses: 1 as const };
 }
 
 function buildE1FaceGroup(
@@ -710,22 +758,22 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 	const meshes = meshRows.map((mesh, meshIndex) => {
 		const binary = record(mesh.binary, `mesh ${meshIndex} binary`);
 		const positions = sectionNumbers(manifest, buffer, record(binary.positions, 'positions'));
-		const outerIndices = sectionNumbers(manifest, buffer, record(binary.outer_indices, 'outer_indices')).map((value) => integer(value, 'outer index'));
-		const outerOffsets = sectionNumbers(manifest, buffer, record(binary.outer_offsets, 'outer_offsets')).map((value) => integer(value, 'outer offset'));
-		const holeIndices = sectionNumbers(manifest, buffer, record(binary.hole_indices, 'hole_indices')).map((value) => integer(value, 'hole index'));
-		const holeOffsets = sectionNumbers(manifest, buffer, record(binary.hole_offsets, 'hole_offsets')).map((value) => integer(value, 'hole offset'));
-		const faceHoleOffsets = sectionNumbers(manifest, buffer, record(binary.face_hole_offsets, 'face_hole_offsets')).map((value) => integer(value, 'face hole offset'));
-		const triangles = sectionNumbers(manifest, buffer, record(binary.triangles, 'triangles')).map((value) => integer(value, 'triangle index'));
-		const triangleOffsets = sectionNumbers(manifest, buffer, record(binary.triangle_offsets, 'triangle_offsets')).map((value) => integer(value, 'triangle offset'));
+		const outerIndices = integerSection(manifest, buffer, record(binary.outer_indices, 'outer_indices'), 'outer index');
+		const outerOffsets = integerSection(manifest, buffer, record(binary.outer_offsets, 'outer_offsets'), 'outer offset');
+		const holeIndices = integerSection(manifest, buffer, record(binary.hole_indices, 'hole_indices'), 'hole index');
+		const holeOffsets = integerSection(manifest, buffer, record(binary.hole_offsets, 'hole_offsets'), 'hole offset');
+		const faceHoleOffsets = integerSection(manifest, buffer, record(binary.face_hole_offsets, 'face_hole_offsets'), 'face hole offset');
+		const triangles = integerSection(manifest, buffer, record(binary.triangles, 'triangles'), 'triangle index');
+		const triangleOffsets = integerSection(manifest, buffer, record(binary.triangle_offsets, 'triangle_offsets'), 'triangle offset');
 		const normals = sectionNumbers(manifest, buffer, record(binary.normals, 'normals'));
 		const areas = sectionNumbers(manifest, buffer, record(binary.areas, 'areas'));
-		const frontMaterials = sectionNumbers(manifest, buffer, record(binary.front_material_indices, 'front materials')).map((value) => integer(value, 'front material index'));
-		const backMaterials = sectionNumbers(manifest, buffer, record(binary.back_material_indices, 'back materials')).map((value) => integer(value, 'back material index'));
+		const frontMaterials = integerSection(manifest, buffer, record(binary.front_material_indices, 'front materials'), 'front material index');
+		const backMaterials = integerSection(manifest, buffer, record(binary.back_material_indices, 'back materials'), 'back material index');
 		const frontUvValues = sectionNumbers(manifest, buffer, record(binary.front_uv_values, 'front UV values'));
-		const frontUvOffsets = sectionNumbers(manifest, buffer, record(binary.front_uv_offsets, 'front UV offsets')).map((value) => integer(value, 'front UV offset'));
+		const frontUvOffsets = integerSection(manifest, buffer, record(binary.front_uv_offsets, 'front UV offsets'), 'front UV offset');
 		const backUvValues = sectionNumbers(manifest, buffer, record(binary.back_uv_values, 'back UV values'));
-		const backUvOffsets = sectionNumbers(manifest, buffer, record(binary.back_uv_offsets, 'back UV offsets')).map((value) => integer(value, 'back UV offset'));
-		const edgeVertices = sectionNumbers(manifest, buffer, record(binary.edge_vertices, 'edge vertices')).map((value) => integer(value, 'edge vertex'));
+		const backUvOffsets = integerSection(manifest, buffer, record(binary.back_uv_offsets, 'back UV offsets'), 'back UV offset');
+		const edgeVertices = integerSection(manifest, buffer, record(binary.edge_vertices, 'edge vertices'), 'edge vertex');
 		const faceMetadata = asArray(mesh.face_metadata);
 		const faces = faceMetadata.map((metadata, faceIndex) => {
 			const holeStart = faceHoleOffsets[faceIndex];
@@ -736,7 +784,7 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 				const start = holeOffsets[holeIndex];
 				const end = holeOffsets[holeIndex + 1];
 				if (start === undefined || end === undefined || end < start) throw new Error(`Evolution E3 mesh ${meshIndex} has invalid hole offsets.`);
-				holes.push(holeIndices.slice(start, end));
+					holes.push(Array.from(numericSlice(holeIndices, start, end)));
 			}
 			const frontLoops = decodePackedUv(frontUvValues, frontUvOffsets[faceIndex + 1], numberArray(metadata.front_uv_loop_lengths, 'front UV loop lengths'));
 			const backLoops = decodePackedUv(backUvValues, backUvOffsets[faceIndex + 1], numberArray(metadata.back_uv_loop_lengths, 'back UV loop lengths'));
@@ -748,10 +796,10 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 			delete metadataCopy.back_uv_loop_lengths;
 			const face: Record<string, unknown> = {
 				...metadataCopy,
-				outer: outerIndices.slice(outerOffsets[faceIndex], outerOffsets[faceIndex + 1]),
+					outer: numericSlice(outerIndices, outerOffsets[faceIndex], outerOffsets[faceIndex + 1]),
 				holes,
-				triangles: triangles.slice(triangleStart, triangleEnd),
-				normal: normals.slice(faceIndex * 3, faceIndex * 3 + 3),
+					triangles: numericSlice(triangles, triangleStart, triangleEnd),
+					normal: numericSlice(normals, faceIndex * 3, faceIndex * 3 + 3),
 				area_m2: areas[faceIndex],
 				front_material_id: materialIdAt(materialIds, frontMaterials[faceIndex]),
 				back_material_id: materialIdAt(materialIds, backMaterials[faceIndex])
@@ -783,12 +831,12 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 
 	const instances = record(manifest.instances_v1_1, 'instances_v1_1');
 	const instanceMetadata = asArray(instances.metadata);
-	const transformValues = sectionNumbers(manifest, buffer, record(instances.transforms, 'instance transforms'));
+		const transformValues = sectionNumbers(manifest, buffer, record(instances.transforms, 'instance transforms'));
 	if (transformValues.length % 16 !== 0) throw new Error('Evolution E3 instance transforms are not full 4x4 matrices.');
-	const transforms: number[][] = [];
-	for (let offset = 0; offset < transformValues.length; offset += 16) transforms.push(transformValues.slice(offset, offset + 16));
-	const definitionIndices = sectionNumbers(manifest, buffer, record(instances.definition_indices, 'instance definitions')).map((value) => integer(value, 'definition index'));
-	const materialIndices = sectionNumbers(manifest, buffer, record(instances.material_indices, 'instance materials')).map((value) => integer(value, 'material index'));
+		const transforms: NumericValues[] = [];
+		for (let offset = 0; offset < transformValues.length; offset += 16) transforms.push(numericSlice(transformValues, offset, offset + 16));
+		const definitionIndices = integerSection(manifest, buffer, record(instances.definition_indices, 'instance definitions'), 'definition index');
+		const materialIndices = integerSection(manifest, buffer, record(instances.material_indices, 'instance materials'), 'material index');
 	if (instanceMetadata.length !== transforms.length || instanceMetadata.length !== definitionIndices.length || instanceMetadata.length !== materialIndices.length) {
 		throw new Error('Evolution E3 instance columns have inconsistent lengths.');
 	}
@@ -826,7 +874,7 @@ function decodeE3Graph(manifest: Json, buffer: Uint8Array, entries: Record<strin
 	};
 }
 
-function sectionNumbers(manifest: Json, buffer: Uint8Array, reference: Json): number[] {
+function sectionNumbers(manifest: Json, buffer: Uint8Array, reference: Json): NumericValues {
 	const buffers = record(manifest.buffers, 'buffers');
 	const fields = stringArray(buffers.section_descriptor_fields);
 	if (fields.join('|') !== 'byte_offset|byte_length|count|component_count|component_type') throw new Error('Evolution E3 section descriptor fields are unsupported.');
@@ -842,8 +890,23 @@ function sectionNumbers(manifest: Json, buffer: Uint8Array, reference: Json): nu
 	const width = type === 'float64' ? 8 : type === 'uint32' || type === 'int32' ? 4 : 0;
 	if (!width || components <= 0 || count < 0 || offset < 0 || byteLength < 0 || offset + byteLength > buffer.byteLength) throw new Error(`Evolution E3 section ${sectionIndex} is invalid or out of bounds.`);
 	if (byteLength !== count * components * width) throw new Error(`Evolution E3 section ${sectionIndex} byte length does not match its descriptor.`);
+	const valueCount = count * components;
+	const absoluteOffset = buffer.byteOffset + offset;
+	if (NATIVE_LITTLE_ENDIAN && absoluteOffset % width === 0) {
+		const values = type === 'float64'
+			? new Float64Array(buffer.buffer, absoluteOffset, valueCount)
+			: type === 'uint32'
+				? new Uint32Array(buffer.buffer, absoluteOffset, valueCount)
+				: new Int32Array(buffer.buffer, absoluteOffset, valueCount);
+		if (values instanceof Float64Array) {
+			for (let index = 0; index < values.length; index += 1) {
+				if (!Number.isFinite(values[index])) throw new Error(`Evolution E3 section ${sectionIndex} contains a non-finite number.`);
+			}
+		}
+		return values;
+	}
 	const view = new DataView(buffer.buffer, buffer.byteOffset + offset, byteLength);
-	const values = new Array<number>(count * components);
+	const values = new Array<number>(valueCount);
 	for (let index = 0; index < values.length; index += 1) {
 		values[index] = type === 'float64'
 			? view.getFloat64(index * 8, true)
@@ -855,7 +918,16 @@ function sectionNumbers(manifest: Json, buffer: Uint8Array, reference: Json): nu
 	return values;
 }
 
-function decodePackedUv(values: number[], offset: unknown, rawLengths: number[]) {
+function integerSection(manifest: Json, buffer: Uint8Array, reference: Json, label: string): NumericValues {
+	const values = sectionNumbers(manifest, buffer, reference);
+	if (values instanceof Uint32Array || values instanceof Int32Array) return values;
+	for (let index = 0; index < values.length; index += 1) {
+		if (!Number.isInteger(values[index])) throw new Error(`Evolution ${label} must be an integer.`);
+	}
+	return values;
+}
+
+function decodePackedUv(values: NumericValues, offset: unknown, rawLengths: number[]) {
 	if (offset === undefined || offset === MISSING_U32 || rawLengths.length === 0) return [] as Array<Array<[number, number]>>;
 	const start = integer(offset, 'UV offset');
 	const lengths = rawLengths.map((length) => integer(length, 'UV loop length'));
@@ -875,8 +947,9 @@ function decodePackedUv(values: number[], offset: unknown, rawLengths: number[])
 function faceUvMap(face: Json, back: boolean) {
 	const uv = isRecord(face.uv) ? face.uv : null;
 	if (!uv) return null;
-	const outerIndices = numberArray(face.outer, 'face outer').map((value) => integer(value, 'face outer index'));
-	const holeIndices = asArrayOfArrays(face.holes, 'face holes').map((loop) => loop.map((value) => integer(value, 'face hole index')));
+	const outerIndices = integerValues(face.outer, 'face outer');
+	const rawHoles = Array.isArray(face.holes) ? face.holes : [];
+	const holeIndices = rawHoles.map((loop, index) => integerValues(loop, `face hole ${index}`));
 	const outerUv = arrayValue(back ? uv.back_outer : uv.front_outer, 'face outer UV');
 	const holeUv = arrayValue(back ? uv.back_holes : uv.front_holes, 'face hole UV');
 	if (!outerUv.length && !holeUv.length) return null;
@@ -915,12 +988,10 @@ function e1UvByPoint(face: Json, back: boolean) {
 	return map;
 }
 
-function canonicalTransform(transforms: unknown[][], rawIndex: unknown) {
-	const index = integer(rawIndex ?? 0, 'transform index');
-	const raw = transforms[index];
-	if (!Array.isArray(raw) || raw.length !== 16) throw new Error(`Evolution transform ${index} must contain 16 values.`);
-	const values = raw.map((value, component) => finiteNumber(value, `transform ${index} component ${component}`));
-	return new Matrix4().fromArray(values);
+function canonicalTransformRow(raw: unknown, index: number) {
+	const values = numericValues(raw, `transform ${index}`);
+	if (values.length !== 16) throw new Error(`Evolution transform ${index} must contain 16 values.`);
+	return new Matrix4().fromArray(values as ArrayLike<number>);
 }
 
 function sketchMatrixToThree(matrix: Matrix4) {
@@ -977,14 +1048,14 @@ function e1FaceNodeId(face: Json) {
 	return pieces.at(-1);
 }
 
-function collectE1NodeIds(entities: Json[], result: string[], depth: number) {
+function collectE1NodeIds(entities: Json[], result: string[], seen: Set<string>, depth: number) {
 	if (depth > MAX_DEPTH) throw new Error(`Evolution E1 hierarchy exceeds ${MAX_DEPTH} levels.`);
 	for (const entity of entities) {
 		const type = String(entity.type ?? '');
 		if (type === 'ComponentInstance' || type === 'Group') {
 			const id = optionalString(entity.source_node_id) ?? optionalString(entity.id);
-			if (id && !result.includes(id)) result.push(id);
-			collectE1NodeIds(asArray(entity.children), result, depth + 1);
+			if (id && !seen.has(id)) { seen.add(id); result.push(id); }
+			collectE1NodeIds(asArray(entity.children), result, seen, depth + 1);
 		}
 	}
 }
@@ -1022,6 +1093,7 @@ function base64Bytes(value: string) {
 function structuredCloneJson<T extends Json>(value: T): T;
 function structuredCloneJson<T>(value: T): T;
 function structuredCloneJson<T>(value: T): T {
+	if (ArrayBuffer.isView(value)) return value;
 	if (Array.isArray(value)) return value.map((child) => structuredCloneJson(child)) as T;
 	if (isRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, structuredCloneJson(child)])) as T;
 	return value;
@@ -1111,6 +1183,30 @@ function stringArray(value: unknown): string[] {
 
 function numberArray(value: unknown, label: string): number[] {
 	if (value == null) return [];
+	return Array.from(numericValues(value, label));
+}
+
+function numericValues(value: unknown, label: string): NumericValues {
+	if (value == null) return [];
+	if (value instanceof Float64Array || value instanceof Uint32Array || value instanceof Int32Array) {
+		if (value instanceof Float64Array) {
+			for (let index = 0; index < value.length; index += 1) if (!Number.isFinite(value[index])) throw new Error(`Evolution ${label} must be finite.`);
+		}
+		return value;
+	}
 	if (!Array.isArray(value)) throw new Error(`Evolution ${label} must be an array.`);
 	return value.map((item) => finiteNumber(item, label));
+}
+
+function integerValues(value: unknown, label: string): NumericValues {
+	const values = numericValues(value, label);
+	if (values instanceof Uint32Array || values instanceof Int32Array) return values;
+	for (let index = 0; index < values.length; index += 1) {
+		if (!Number.isInteger(values[index])) throw new Error(`Evolution ${label} must contain integers.`);
+	}
+	return values;
+}
+
+function numericSlice(values: NumericValues, start: number, end: number): NumericValues {
+	return Array.isArray(values) ? values.slice(start, end) : values.subarray(start, end);
 }

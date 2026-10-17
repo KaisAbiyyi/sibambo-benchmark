@@ -19,6 +19,7 @@ export type HistoricalImportedModel = {
 		textureReferences: number;
 		limitations: string[];
 		cleanpkg?: Record<string, unknown>;
+		solidPreparationPasses?: number;
 		timings: { totalMs: number; parseDecodeMs: number; adaptationMs: number };
 	};
 	scenes: SceneProfile[];
@@ -79,7 +80,11 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			if ((profile === 'visual' || profile === 'research' || profile === 'exact') && modern.profile !== profile) throw new Error('E3 Evolution profile does not match the provenance sidecar.');
 			return {
 				...modern,
-				diagnostics: { format: 'cleanpkg', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations, cleanpkg: { version: modern.diagnostics.version } }
+					diagnostics: {
+						format: 'cleanpkg', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, cleanpkg: { version: modern.diagnostics.version },
+						solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
 			};
 		}
 		if (profile !== 'cleanpkg') throw new Error('E3 requires cleanpkg for legacy 1.0 or visual/research/exact for Evolution 1.1.');
@@ -116,7 +121,10 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			if (profile !== undefined && modern.profile !== profile) throw new Error('E1 Evolution profile does not match the provenance sidecar.');
 			return {
 				...modern,
-				diagnostics: { format: 'tiered-json', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations }
+					diagnostics: {
+						format: 'tiered-json', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
 			};
 		}
 		if (!isRecord(document) || document.schema_version !== '2.0' || !['visual', 'standard', 'full'].includes(String(document.export_level))) throw new Error('E1 requires its historical tiered JSON schema 2.0.');
@@ -129,7 +137,10 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			if (profile !== undefined && modern.profile !== profile) throw new Error('E2 Evolution profile does not match the provenance sidecar.');
 			return {
 				...modern,
-				diagnostics: { format: 'canonical-v3', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences, limitations: modern.diagnostics.limitations }
+					diagnostics: {
+						format: 'canonical-v3', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
 			};
 		}
 		if (profile !== 'canonical') throw new Error('E2 requires the canonical profile.');

@@ -209,6 +209,7 @@ describe('Benchmark historical engine adapters', () => {
 		const bytes = strToU8(JSON.stringify(evolutionE1Fixture('exact')));
 		const result = await importHistoricalModel('e1', bytes, 'modern-e1.json', 'exact');
 		expect(result.diagnostics.sourceProfile).toBe('exact');
+		expect(result.diagnostics.solidPreparationPasses).toBe(1);
 		expect(result.counts.faces).toBe(1);
 		expect(result.scenes.map((scene) => scene.id)).toEqual(['scene:fixture']);
 		expect(result.activeSceneId).toBe('scene:fixture');
@@ -220,6 +221,7 @@ describe('Benchmark historical engine adapters', () => {
 		const bytes = strToU8(JSON.stringify(evolutionCanonicalFixture('research')));
 		const result = await importHistoricalModel('e2', bytes, 'modern-e2.json', 'research');
 		expect(result.diagnostics.sourceProfile).toBe('research');
+		expect(result.diagnostics.solidPreparationPasses).toBe(1);
 		expect(result.counts.instances).toBe(1);
 		expect(result.scenes).toHaveLength(1);
 		expect(result.clipPlanes[0].originM[0]).toBe(0);
@@ -231,6 +233,7 @@ describe('Benchmark historical engine adapters', () => {
 	test('E3 Evolution 1.1 is version-sniffed from a file-only CleanPKG and decoded as Float64 sections', async () => {
 		const result = await importHistoricalModel('e3', evolutionE3Fixture('visual'), 'modern-e3.cleanpkg', 'cleanpkg');
 		expect(result.diagnostics.sourceProfile).toBe('visual');
+		expect(result.diagnostics.solidPreparationPasses).toBe(1);
 		expect(result.counts.faces).toBe(1);
 		expect(result.counts.instances).toBe(1);
 		expect(result.scenes).toHaveLength(1);
