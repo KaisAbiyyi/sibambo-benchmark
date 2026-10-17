@@ -170,6 +170,9 @@ describe('Benchmark historical engine adapters', () => {
 		expect(result.diagnostics.limitations).toContain('E1 native entity and component instance counts are unavailable and are exported as N/A.');
 		expect(result.preparedRuntimeScene.groups.reduce((sum, group) => sum + group.indices.length / 3, 0)).toBe(1);
 		expect(result.preparedRuntimeScene.meshes[0].positions.slice(0, 3)).toEqual(new Float32Array([0, 0, 0]));
+		expect(result.diagnostics.timings.totalMs).toBeGreaterThanOrEqual(0);
+		expect(result.diagnostics.timings.parseDecodeMs).toBeGreaterThanOrEqual(0);
+		expect(result.diagnostics.timings.adaptationMs).toBeGreaterThanOrEqual(0);
 	});
 
 	test('E2 preserves canonical instance transforms and uses the historical profile', async () => {
@@ -254,6 +257,9 @@ describe('Benchmark historical engine adapters', () => {
 				expect(result.scenes.map((scene) => scene.id)).toEqual(['scene:fixture']);
 				expect(result.activeSceneId).toBe('scene:fixture');
 				expect(result.clipPlanes).toHaveLength(1);
+				expect(result.diagnostics.timings.totalMs).toBeGreaterThanOrEqual(0);
+				expect(result.diagnostics.timings.parseDecodeMs).toBeGreaterThanOrEqual(0);
+				expect(result.diagnostics.timings.adaptationMs).toBeGreaterThanOrEqual(0);
 			});
 		}
 	}
@@ -263,13 +269,19 @@ describe('Benchmark historical engine adapters', () => {
 		await expect(importHistoricalModel('e3', genericZip, 'looks.cleanpkg', 'cleanpkg')).rejects.toThrow(/CleanPKG|ZIP/);
 	});
 
-	test('E3 prepares synthetic CleanPKG triangles with Rooms analysis disabled', async () => {
-		const result = await importHistoricalModel('e3', bytesFor('e3'), 'synthetic.cleanpkg', 'cleanpkg');
-		expect(result.counts.faces).toBe(1);
-		expect(result.counts.instances).toBe(1);
-		expect(result.preparedRuntimeScene.groups.length).toBeGreaterThan(0);
-		expect(result.diagnostics.limitations[0]).toContain('render-only');
-	});
+		test('E3 prepares synthetic CleanPKG triangles with Rooms analysis disabled', async () => {
+			const result = await importHistoricalModel('e3', bytesFor('e3'), 'synthetic.cleanpkg', 'cleanpkg');
+			expect(result.counts.faces).toBe(1);
+			expect(result.counts.instances).toBe(1);
+			expect(result.preparedRuntimeScene.groups.length).toBeGreaterThan(0);
+			expect(result.diagnostics.limitations[0]).toContain('render-only');
+			const cleanpkg = result.diagnostics.cleanpkg as Record<string, number>;
+			expect(result.diagnostics.timings.parseDecodeMs).toBeCloseTo(
+				cleanpkg.archiveReadMs + cleanpkg.manifestParseMs + cleanpkg.binaryDecodeMs,
+				6
+			);
+			expect(result.diagnostics.timings.adaptationMs).toBeCloseTo(cleanpkg.scenePrepMs, 6);
+		});
 
 	test('E3 stops ZIP parsing immediately when the entry-count budget is exceeded', async () => {
 		const archive = zipSync({

@@ -203,8 +203,11 @@
 				measurements: {
 					fileBytes: file.size, sourceBytes: matchedProvenance?.model.sourceBytes ?? null,
 					sizeRatio: matchedProvenance?.model.sourceBytes ? file.size / matchedProvenance.model.sourceBytes : null,
-					admissionMs: admitted.admissionMs, fileReadMs: admitted.fileReadMs, parseDecodeMs: null, adaptationMs: null,
-					workerRoundTripMs, firstFrameFromLoadMs: null, readyFromLoadMs: null,
+						admissionMs: admitted.admissionMs, fileReadMs: admitted.fileReadMs,
+						parseDecodeMs: imported.diagnostics.timings.parseDecodeMs,
+						adaptationMs: imported.diagnostics.timings.adaptationMs,
+						workerTotalMs: imported.diagnostics.timings.totalMs,
+						workerRoundTripMs, firstFrameFromLoadMs: null, readyFromLoadMs: null,
 					faces: imported.counts.faces, vertices: imported.preparedRuntimeScene.totalVertices ?? null,
 					entities: imported.counts.entities, geometryBuffers: imported.preparedRuntimeScene.meshes.length,
 					drawGroups: imported.preparedRuntimeScene.groups.length, instances: imported.counts.instances,
@@ -216,10 +219,13 @@
 						sceneCount: imported.scenes.length, clipPlaneCount: imported.clipPlanes.length
 				},
 				diagnostics: {
-				instrumentManifest: build, sourceFormat: imported.diagnostics, timingDefinitions: {
-					admissionMs: 'Artifact size, SHA-256, and engine-specific format signature checks; a sidecar adds optional producer-policy and hash matching.',
-					fileReadMs: 'File.arrayBuffer duration; excludes hash verification.',
-					workerRoundTripMs: 'Worker request to adapted historical geometry; includes startup and result transfer.',
+					instrumentManifest: build, sourceFormat: imported.diagnostics, timingDefinitions: {
+						admissionMs: 'Artifact size, SHA-256, and engine-specific format signature checks; a sidecar adds optional producer-policy and hash matching.',
+						fileReadMs: 'File.arrayBuffer duration; excludes hash verification.',
+						parseDecodeMs: 'Historical worker time spent decoding the container/JSON into its engine-native document representation.',
+						adaptationMs: 'Historical worker time spent adapting decoded source structures into Benchmark prepared runtime geometry.',
+						workerTotalMs: 'Historical importer wall time inside the worker; excludes worker startup and final structured-clone transfer.',
+						workerRoundTripMs: 'Worker request to adapted historical geometry; includes startup and result transfer.',
 					firstFrameFromLoadMs: 'Main-thread load request to first observed viewport frame.',
 					readyFromLoadMs: 'Main-thread load request to first frame after requested textures settle.',
 					frame: 'Renderer observations are CPU submission/counters, not GPU frame time or FPS.'
