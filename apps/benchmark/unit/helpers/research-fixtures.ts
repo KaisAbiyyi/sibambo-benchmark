@@ -8,7 +8,7 @@ export const HISTORICAL_PRODUCERS = {
 	e2: '657d8671a66a78d643935d891e5c8b07154b8948',
 	e3: 'd245b6873a992c87f7647c6b816c13e6ab7815e0'
 } as const;
-export const CURRENT_EVOLUTION_SOURCE_TREE_SHA256 = 'a8e93d2ced6212df96806b49e649e87fe383eef08a2a91c88cb8951d3532b47d';
+export const CURRENT_EVOLUTION_SOURCE_TREE_SHA256 = '70109a21c142a84a80ac7395ccb7e419a28e214ee0baa8acceaa9afa0da0dc48';
 
 export const RESEARCH_FIXTURE_LABEL = 'SYNTHETIC ADAPTER FIXTURE — NOT AN EXPORTER CAPTURE';
 const FIXTURE_TEXTURE_PATH = 'assets/tex-fixture.png';
@@ -208,7 +208,7 @@ export async function provenanceFor(engine: EngineId, bytes: Uint8Array, overrid
 	const formats: Record<EngineId, EngineFormat> = { e1: 'tiered-json', e2: 'canonical-v3', e3: 'cleanpkg', e4: 'bomc-1.2' };
 	const profiles: Record<EngineId, string> = { e1: 'standard', e2: 'canonical', e3: 'cleanpkg', e4: 'research' };
 	const producer = engine === 'e4'
-		? { label: RESEARCH_FIXTURE_LABEL, sourceTreeSha256: 'a5816c9daf958e40865917b234beb95cbafa37c0c035cb47f19bebd39cd9f0eb' }
+		? { label: RESEARCH_FIXTURE_LABEL, sourceTreeSha256: CURRENT_EVOLUTION_SOURCE_TREE_SHA256 }
 		: { label: RESEARCH_FIXTURE_LABEL, commitSha: HISTORICAL_PRODUCERS[engine] };
 	return {
 		schema: 'sibambo-research-provenance-v1', engine,
