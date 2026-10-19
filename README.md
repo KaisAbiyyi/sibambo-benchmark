@@ -64,3 +64,7 @@ See [Architecture](docs/architecture.md) for routes, request flow, and package b
 ## Vercel configuration
 
 The app config selects the Vercel adapter in a Vercel build environment and the Node adapter locally. See [Vercel deployment](docs/deployment.md) for project settings and the unverified hosted Bun workspace install detail. In a configured Vercel deployment, the app serves its routes but does not provide a hosted research-data service. With this publication catalog and no capture files, the catalog endpoint returns an empty list. A standalone hosted build or deployment is not verified by this snapshot.
+
+## Multi-agent orchestration
+
+For agent-neutral roadmap tasks, exclusive claims, remote checkpoints, safe recovery, verified Git attribution and integration across all four Sibambo child repositories, read [AGENTS.md](AGENTS.md) and [docs/AGENT-ORCHESTRATION.md](docs/AGENT-ORCHESTRATION.md). This policy does not change the existing evidence or deployment status.
