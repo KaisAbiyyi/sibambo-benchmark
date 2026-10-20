@@ -2,16 +2,16 @@
 
 Parent [Sibambo six-phase implementation roadmap](https://github.com/KaisAbiyyi/sibambo/blob/main/docs/BIG-IMPLEMENTATION-PLAN.md) is the **canonical multi-repository DAG** and source of truth for exact complete acceptance criteria. This local index is only the sibambo-benchmark subset, not an alternative roadmap. A task is **unassigned** until an agent explicitly declares `CLAIM SIB-F... ` with its branch, session, base SHA, logical resource locks and expected checks.
 
-## P0 override: Dual-profile Benchmark, Research historical only
+## P0 override v2.0: E2/E3/E4 dual-profile Benchmark, E1/Research historical only
 
-[MASTER IMPLEMENTATION PLAN — EVOLUTION-DUAL-PROFILE-001 v1.0](https://github.com/KaisAbiyyi/sibambo/blob/main/docs/implementation-plan/MASTER_IMPLEMENTATION_PLAN_2026-10-21_EVOLUTION-DUAL-PROFILE-001_v1.0.md) is a **PROPOSED** contract for new exports: only Exact/Visual; existing Research files remain labeled legacy-read-only. Do not remove legacy readback tests or silently count old receipts in the future 40-row native matrix. This takes priority over the three-profile active section below.
+[MASTER IMPLEMENTATION PLAN — EVOLUTION-DUAL-PROFILE-001 v2.0](https://github.com/KaisAbiyyi/sibambo/blob/main/docs/implementation-plan/MASTER_IMPLEMENTATION_PLAN_2026-10-21_EVOLUTION-DUAL-PROFILE-001_v2.0.md) is the **PROPOSED** new product contract: **E2/E3/E4 × Exact/Visual only**. E1 and Research remain historical read-only and excluded from the new 30-row corpus; old provenance and fixtures must remain accessible. This P0 override supersedes the active E1–E4 performance task wording below without erasing past evidence.
 
 | P0 task | Scope | Prerequisite | Lock | Gate |
 |---|---|---|---|---|
-| `SIB-F1L` | Active Exact/Visual admission UI, E1–E4 profiles/provenance, legacy Research compatibility, independent comparisons | F1I contract frozen | `benchmark-profile-admission` | Cloud, eligible cross-repo review |
-| `SIB-F1N` | Design/review then implement bounded multi-GiB E1 streaming JSON consumer, independent parsing and real first-frame/memory proof | F1I; F1L admission changes released | `e1-large-input` | PLAN/REVIEW first, then Cloud + Browser |
+| `SIB-F1L` | Active **E2/E3/E4 × Exact/Visual** admission, legacy E1/Research read support, three-format size+perf/quality comparison | F1I contract frozen | `benchmark-profile-admission` | Cloud, eligible cross-repo review |
+| `SIB-F1N` | **CANCELLED** — retire the multi-GiB E1 streaming browser development; retain existing bounded legacy reader | none | none | Not claimable |
 
-E1 writer is already **minified streaming JSON**. The browser importer still uses whole-file `File.arrayBuffer()` with a **256 MiB** guard; do not increase the guard without a separately frozen memory/backpressure/renderer contract and real multi-GiB evidence. F1L may run in parallel with F1J/F1K/F1M after their shared interface is frozen; F1N code must not edit F1L's claimed files simultaneously.
+The E1 historical writer was already **minified streaming JSON**; its huge world-space expansion motivated retirement, not E1 pretty printing. Keep its legacy browser `File.arrayBuffer()` **256 MiB** guard unchanged; no 10 GiB E1 import project. F1L can proceed in parallel with F1J/F1K/F1M after the shared profile/format interface is frozen and resource ownership remains disjoint. E4 benchmark controls on older `70109a21…` versus newer E2/E3 on `de4f463f…` must be clearly tagged as **mixed-runtime illustrative**, never paired speedup proof.
 
 | Task | Deliverable | Predecessor tasks | Resource lock |
 |---|---|---|---|
