@@ -1,14 +1,17 @@
 import type { EnginePolicy } from '../index';
 
 /**
- * Final Evolution package identity for EVOLUTION-PROFILE-PARITY-001.
+ * Explicit verified candidate Evolution runtime identities.
  * Keep this list explicit: modern E1-E3 provenance must never fall back to a
  * historical commit pin when its source-tree identity is unknown.
  *
- * This value is refreshed from the built package manifest during delivery.
+ * Historical optimized runtime remains readable. The 2026-10-19 installed
+ * Evolution lineup was independently inventory/manifest/RBZ/host verified;
+ * registration is admission policy, not visual certification.
  */
 export const EVOLUTION_FIDELITY_V1_SOURCE_TREES = [
-	'70109a21c142a84a80ac7395ccb7e419a28e214ee0baa8acceaa9afa0da0dc48'
+	'70109a21c142a84a80ac7395ccb7e419a28e214ee0baa8acceaa9afa0da0dc48',
+	'de4f463f5e2cac478fbcc2c9f815ea0b25abf6bba2dbd459fd0232e5d06e76d9'
 ] as const;
 
 const modernProfiles = ['visual', 'research', 'exact'] as const;

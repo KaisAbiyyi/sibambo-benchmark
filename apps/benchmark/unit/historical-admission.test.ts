@@ -77,4 +77,30 @@ describe('Benchmark historical engine admission', () => {
 		expect(fallback.provenance).toBeNull();
 		expect(fallback.evidenceIssue).toMatch(/producer/i);
 	});
+
+	for (const engine of ['e1', 'e2', 'e3'] as const) {
+		test(`${engine.toUpperCase()} admits the installed corrective runtime identity only with valid profile and artifact evidence`, async () => {
+			const bytes = bytesFor(engine);
+			const sidecar = await provenanceFor(engine, bytes);
+			sidecar.producer = {
+				label: 'Evolution corrective candidate 2026-10-19',
+				sourceTreeSha256: 'de4f463f5e2cac478fbcc2c9f815ea0b25abf6bba2dbd459fd0232e5d06e76d9'
+			};
+			sidecar.artifact.profile = 'exact';
+			const input = file(bytes, `current-${engine}.data`);
+			const accepted = await admitHistoricalFile(input, engine, sidecar);
+			expect(accepted.provenance?.producer.sourceTreeSha256).toBe(sidecar.producer.sourceTreeSha256);
+			expect(accepted.profile).toBe('exact');
+
+			const wrongTree = structuredClone(sidecar);
+			wrongTree.producer.sourceTreeSha256 = 'f'.repeat(64);
+			expect((await admitHistoricalFile(input, engine, wrongTree)).provenance).toBeNull();
+			const wrongProfile = structuredClone(sidecar);
+			wrongProfile.artifact.profile = 'standard';
+			expect((await admitHistoricalFile(input, engine, wrongProfile)).provenance).toBeNull();
+			const wrongHash = structuredClone(sidecar);
+			wrongHash.artifact.sha256 = '0'.repeat(64);
+			expect((await admitHistoricalFile(input, engine, wrongHash)).provenance).toBeNull();
+		});
+	}
 });
