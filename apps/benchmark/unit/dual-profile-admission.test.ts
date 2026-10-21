@@ -112,7 +112,7 @@ describe('current versus historical comparison evidence', () => {
 });
 
 // Measured by the F1J coordinator; a source candidate, not an installed-runtime qualification.
-const measuredCandidate = 'bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566';
+const measuredCandidate = '72a9a4a851a9e927b0cbf0e352daf256cd7cdacf0326ae530fdcf7cf851c86a8';
 describe('explicit measured candidate policy', () => {
   for (const engine of ['e2', 'e3', 'e4'] as const) for (const profile of ['exact', 'visual'] as const) {
     test(`${engine} ${profile} admits only the measured new candidate under production policy`, async () => {

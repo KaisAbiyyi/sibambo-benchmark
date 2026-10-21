@@ -25,11 +25,7 @@ export function displayStateFromLegacyMode(mode: ViewMode): DisplayState {
 	return normalizeDisplayState(DEFAULT_DISPLAY_STATE);
 }
 
-export function legacyViewModeFromDisplayState(state: DisplayState): ViewMode {
-	if (state.faceStyle === 'wireframe') return 'wireframe';
-	if (state.effects.xray) return 'xray';
-	return 'solid';
-}
+export { legacyViewModeFromDisplayState } from './display-state.js';
 
 export function withFaceStyle(state: DisplayState, faceStyle: FaceStyle): DisplayState {
 	return normalizeDisplayState({ ...state, faceStyle });

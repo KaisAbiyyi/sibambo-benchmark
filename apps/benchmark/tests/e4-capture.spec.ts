@@ -441,7 +441,11 @@ test('saves a rendered E4 run, links a review, and roundtrips portable records',
 	await page.getByRole('button', { name: 'All tasks' }).click();
 	await expect(page.locator('.count strong').first()).toHaveText('1');
 	await page.getByRole('button', { name: 'Compare engines' }).click();
+	await expect(page.getByLabel('Comparison evidence')).toHaveValue('current');
+	await expect(page.getByLabel('Run A', { exact: true }).locator('option')).toHaveCount(0);
+	await page.getByLabel('Comparison evidence').selectOption('historical');
 	await expect(page.locator('#run-comparison .warnings')).toContainText('self-comparison');
+	await expect(page.locator('#run-comparison .warnings')).toContainText('excluded from the new 30-row native acceptance');
 	await page.getByRole('button', { name: 'All tasks' }).click();
 	await page.getByRole('button', { name: 'Inspect a run' }).click();
 	await expect(page.locator('#human-evaluation')).toBeVisible();

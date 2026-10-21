@@ -47,7 +47,7 @@ test('catalog discovery separates active and explicitly historical scopes', asyn
   await expect((await request.get('/api/research/catalog?scope=unknown')).status()).toBe(400);
 });
 
-const measuredCandidate = 'bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566';
+const measuredCandidate = '72a9a4a851a9e927b0cbf0e352daf256cd7cdacf0326ae530fdcf7cf851c86a8';
 async function candidateFixture(engine: 'e2' | 'e3' | 'e4', profile: 'exact' | 'visual') {
   let bytes: Uint8Array;
   if (engine === 'e2') {

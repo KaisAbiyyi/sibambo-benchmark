@@ -93,7 +93,7 @@
 		<a href="https://sibambo-rooms.vercel.app/">Rooms</a>
 		<a href="https://sibambo-editor.vercel.app/">Editor</a>
 		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
-		<a href="/#engine-workspaces" aria-current={current === 'capture' ? 'page' : undefined}>Compare</a>
+		<a href="/#engine-workspaces" aria-current={current === 'compare' ? 'page' : undefined}>Compare</a>
 		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
 	</nav>
 
@@ -104,7 +104,7 @@
 				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace</a>
 				<a href="https://sibambo-editor.vercel.app/">Editor workspace</a>
 				<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Benchmark dataset</a>
-				<a href="/#engine-workspaces" aria-current={current === 'capture' ? 'page' : undefined}>New comparison</a>
+				<a href="/#engine-workspaces" aria-current={current === 'compare' ? 'page' : undefined}>New comparison</a>
 				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical capture</a>
 				<details class="mobile-build-details">
 					<summary>Build {build.commit.slice(0, 8)} information</summary>

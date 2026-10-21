@@ -10,7 +10,7 @@ export const ACTIVE_FORMATS: Record<ActiveEngine, EngineFormat> = { e2: 'canonic
 // Source-only uncertified candidate: no RBZ/install/native acceptance is inferred.
 // Historical identities remain restricted to their separate reader policies.
 export const DUAL_PROFILE_SOURCE_TREES: readonly string[] = [
-  'bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566'
+  '72a9a4a851a9e927b0cbf0e352daf256cd7cdacf0326ae530fdcf7cf851c86a8'
 ];
 export type ActiveAdmission = { profile: ActiveProfile; sourceTrees?: readonly string[] };
 

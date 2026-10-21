@@ -6,6 +6,7 @@
 	"exports": {
 		".": "./src/index.ts",
 		"./camera-navigation": "./src/camera-navigation.ts",
+		"./display-state": "./src/display-state.ts",
 		"./material-state": "./src/material-state.ts",
 		"./renderer-backend": "./src/renderer-backend.ts",
 		"./renderer-defaults": "./src/renderer-defaults.ts",
