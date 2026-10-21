@@ -3,11 +3,14 @@
 	import { page } from '$app/state';
 	import { VISUAL_CRITERIA, type BenchmarkRun, type ResearchDataset, type VisualEvaluation } from './types';
 	import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, loadDataset, saveEvaluation, importDataset, MAX_RESEARCH_DATASET_JSON_BYTES } from './dataset';
+	import { ACTIVE_ENGINES, ACTIVE_PROFILES, comparisonEra } from './dual-profile';
 	import { sameLoadAttempt } from './observations';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	type DatasetTask = 'inspect' | 'compare';
 
 	let dataset = $state<ResearchDataset | null>(null);
+	let comparisonScope = $state<'current' | 'historical'>('current');
+	let comparisonRuns = $derived((dataset?.runs ?? []).filter((run) => comparisonScope === 'historical' || comparisonEra(run) === 'Current candidate'));
 	let activeTask = $state<DatasetTask | null>(null);
 	let error = $state('');
 	let notice = $state('');
@@ -83,8 +86,8 @@
 		if (target instanceof HTMLDetailsElement) target.open = true;
 		target?.scrollIntoView({ block: 'start' });
 	}
-	let left = $derived(getRun(leftId));
-	let right = $derived(getRun(rightId));
+	let left = $derived(activeTask === 'compare' ? comparisonRuns.find((run) => run.id === leftId) : getRun(leftId));
+	let right = $derived(comparisonRuns.find((run) => run.id === rightId));
 	let selected = $derived(getRun(selectedId));
 	let evaluations = $derived(dataset?.evaluations ?? []);
 	let selectedEvaluations = $derived(evaluations.filter((evaluation) => evaluation.runId === selectedId));
@@ -129,10 +132,12 @@
 		const raw = rendererMetricPaths[key] ? readPath(run, rendererMetricPaths[key])
 			: key === 'firstFrameAfterBuildMs' ? readPath(run.renderer, ['firstFrameAfterBuildMs'])
 			: key === 'texturesSettledAfterBuildMs' ? run.renderer?.texturesSettledAfterBuildMs
+			: key === 'fileMiB' ? typeof run.measurements.fileBytes === 'number' ? run.measurements.fileBytes / 1048576 : null
 			: run.measurements[key];
 		return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
 	}
 	const metrics = [
+		{ key: 'fileMiB', label: 'Artifact size (MiB)' },
 		{ key: 'fileBytes', label: 'Artifact size (bytes)' },
 		{ key: 'sourceBytes', label: 'Original source size (bytes)' },
 		{ key: 'sizeRatio', label: 'Artifact / source size ratio' },
@@ -180,6 +185,10 @@
 	let comparisonWarnings = $derived.by(() => {
 		if (!left || !right) return [];
 		const warnings: string[] = [];
+		if (comparisonEra(left) !== 'Current candidate' || comparisonEra(right) !== 'Current candidate') warnings.push('Historical / unqualified evidence: excluded from the new 30-row native acceptance.');
+		const sourceA = left.provenance?.producer.sourceTreeSha256; const sourceB = right.provenance?.producer.sourceTreeSha256;
+		if (!sourceA || !sourceB) warnings.push('Producer source-tree identity is missing; controlled size or speed ratios are unavailable.');
+		else if (sourceA !== sourceB) warnings.push('Mixed-runtime illustrative comparison: producer source trees differ; this is not paired size or speedup proof.');
 		if (left.id === right.id) warnings.push('Both sides show the same saved run; this is a self-comparison, not independent evidence.');
 		const aHash = modelHash(left); const bHash = modelHash(right);
 		if (!aHash || !bHash) warnings.push('A source model hash is missing, so model identity cannot be confirmed.');
@@ -259,7 +268,7 @@
 			<div class="task-choices" aria-label="Benchmark tasks">
 				<button class="task-choice" type="button" onclick={() => chooseTask('inspect')}><strong>Inspect a run</strong><span>{dataset?.runs.length ? 'Review one saved model, its evidence label, and recorded measurements.' : 'Choose a saved run after opening or importing a dataset.'}</span></button>
 				<button class="task-choice" type="button" onclick={() => chooseTask('compare')}><strong>Compare engines</strong><span>Open an engine workspace or compare two saved rendering runs.</span></button>
-				<a class="task-choice" href="/capture"><strong>Open capture</strong><span>Load one E4 BOMC model and record a local rendering observation.</span></a>
+				<a class="task-choice" href="/#engine-workspaces"><strong>Open capture</strong><span>Choose E2, E3, or E4 with Exact or Visual.</span></a>
 			</div>
 		</section>
 	{:else}
@@ -271,18 +280,20 @@
 	{#if error}<div class="message error" role="alert">{error}</div>{/if}
 	{#if notice}<div class="message success" role="status">{notice}</div>{/if}
 	{#if activeTask === 'inspect'}
-	<section id="run-inspection" class="panel run-inspection"><div class="section-title"><div><p class="eyebrow">ONE SAVED RUN</p><h2>Inspect a saved run</h2></div><label class="run-picker">Current run<select aria-label="Run to inspect" bind:value={leftId}>{#each dataset?.runs ?? [] as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
+	<section id="run-inspection" class="panel run-inspection"><div class="section-title"><div><p class="eyebrow">ONE SAVED RUN</p><h2>Inspect a saved run</h2></div><label class="run-picker">Current run<select aria-label="Run to inspect" bind:value={leftId}>{#each dataset?.runs ?? [] as run}<option value={run.id}>{comparisonEra(run)} · {run.engine.toUpperCase()} · {run.profile} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
 		{#if left}<div class="run-inspection-grid"><article class="run-card"><div class="run-title"><span>ACTIVE RUN</span><strong>{left.engine.toUpperCase()} <small>· {left.status}</small></strong></div>{#if left.screenshot}<img class="thumb" src={left.screenshot} alt="Saved screenshot for {left.fileName}, {left.engine.toUpperCase()}" />{:else}<div class="thumb empty-thumb">No screenshot saved</div>{/if}<dl><dt>Model</dt><dd>{left.modelId === 'unknown' ? 'Unavailable' : left.modelId}</dd><dt>Evidence level</dt><dd>{left.provenance ? 'Provenance matched · operator-attested' : 'File-only · producer not recorded'}</dd><dt>File</dt><dd>{left.fileName}</dd><dt>Artifact hash</dt><dd class="hash">{left.artifactSha256}</dd><dt>Source hash</dt><dd class="hash">{modelHash(left) ?? 'Missing'}</dd><dt>Profile</dt><dd>{left.profile}</dd><dt>Saved</dt><dd>{new Date(left.createdAt).toLocaleString()}</dd></dl></article><details class="measurement-details"><summary>Recorded measurements and renderer evidence</summary>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div class="metric-wrap" role="region" aria-label="Selected run measurements" tabindex="0"><table><caption>Timing labels name their clock origin; missing values are N/A.</caption><thead><tr><th scope="col">Measurement</th><th scope="col">Value</th></tr></thead><tbody>{#each metrics as item}<tr><th scope="row">{item.label}</th><td>{metric(left, item.key) ?? 'N/A'}</td></tr>{/each}<tr><th scope="row">Ready</th><td>{left.renderer?.ready ? 'Yes' : 'N/A'}</td></tr></tbody></table></div></details></div>{:else}<p class="empty-state">No saved runs yet. Open a capture or import a dataset JSON record to begin.</p>{/if}
 	</section>
 	{/if}
 	{#if activeTask === 'compare'}
-	<section id="engine-workspaces" class="panel engines"><div class="section-title"><div><p class="eyebrow">ENGINE WORKSPACES</p><h2>Choose a benchmark engine</h2></div><p>Each engine imports in a Benchmark-owned worker. Historical capture parity is a separate review gate. E4 remains a candidate pending cross-model validation.</p></div><div class="engine-grid">{#each ['e1', 'e2', 'e3', 'e4'] as engine, i}<a class="engine" href={engine === 'e4' ? '/capture' : `/historical/${engine}`}><span class="engine-label">ENGINE {i + 1}</span><strong>{engine.toUpperCase()}</strong><span>{engine === 'e1' ? 'Open tiered JSON 2.0 ↗' : engine === 'e2' ? 'Open canonical v3 ↗' : engine === 'e3' ? 'Open CleanPKG 1.0 ↗' : 'Open BOMC 1.2 capture ↗'}</span></a>{/each}</div></section>
+	<section id="engine-workspaces" class="panel engines"><div class="section-title"><div><p class="eyebrow">ENGINE WORKSPACES</p><h2>Choose a benchmark engine and profile</h2></div><p>Current candidate comparisons require matching source provenance. Native qualification requires 30 new rows on one installed runtime. E4 remains a candidate pending cross-model validation.</p></div><div class="engine-grid">{#each ACTIVE_ENGINES as engine}{#each ACTIVE_PROFILES as profile}<a class="engine" href={`/compare/${engine}?profile=${profile}`}><span class="engine-label">ENGINE {engine.slice(1)}</span><strong>{engine.toUpperCase()} · {profile === 'exact' ? 'Exact' : 'Visual'}</strong><span>{engine === 'e2' ? 'Gzip JSON DAG ↗' : engine === 'e3' ? 'CleanPKG ZIP binary ↗' : 'BOMC 1.2 ↗'}</span></a>{/each}{/each}</div></section>
 	<section id="run-comparison" class="panel"><div class="section-title"><div><p class="eyebrow">ENGINE COMPARISON</p><h2>Compare stored runs</h2></div><p>Saved screenshots and run metadata remain available without loading multiple models.</p></div>
 		{#if dataset?.runs.length}
-		<div class="selectors"><label>Run A<select bind:value={leftId}>{#each dataset.runs as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label><label>Run B<select bind:value={rightId}>{#each dataset.runs as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
-		{#if left && right}<div class="compare-grid">{#each [left, right] as run, i}<article class="run-card"><div class="run-title"><span>RUN {i ? 'B' : 'A'}</span><strong>{run.engine.toUpperCase()} <small>· {run.status}</small></strong></div>{#if run.screenshot}<img class="thumb" src={run.screenshot} alt="Saved screenshot for {run.fileName}, {run.engine.toUpperCase()}" />{:else}<div class="thumb empty-thumb">No screenshot saved</div>{/if}<dl><dt>Model</dt><dd>{run.modelId === 'unknown' ? 'Unavailable' : run.modelId}</dd><dt>Evidence level</dt><dd>{run.provenance ? 'Provenance matched · operator-attested' : 'File-only · producer not recorded'}</dd><dt>File</dt><dd>{run.fileName}</dd><dt>Source hash</dt><dd class="hash">{modelHash(run) ?? 'Missing'}</dd><dt>Profile</dt><dd>{run.profile}</dd><dt>Environment</dt><dd>{String(run.environment.browser ?? run.environment.userAgent ?? 'Unrecorded')} · {String(run.environment.platform ?? run.environment.os ?? run.environment.timezone ?? 'Unrecorded')}</dd></dl></article>{/each}</div>
+		<label>Comparison evidence<select bind:value={comparisonScope} onchange={(event) => { const runs = (dataset?.runs ?? []).filter((run) => event.currentTarget.value === 'historical' || comparisonEra(run) === 'Current candidate'); leftId = runs[0]?.id ?? ''; rightId = runs[1]?.id ?? leftId; }}><option value="current">Current candidate only</option><option value="historical">Historical / unqualified (explicit read-only comparison)</option></select></label>
+		{#if !comparisonRuns.length}<p>No current candidate observations. Historical records stay available under “Historical / unqualified”. No native acceptance rows are inferred from saved observations.</p>{/if}
+		<div class="selectors"><label>Run A<select bind:value={leftId}>{#each comparisonRuns as run}<option value={run.id}>{comparisonEra(run)} · {run.engine.toUpperCase()} · {run.profile} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label><label>Run B<select bind:value={rightId}>{#each comparisonRuns as run}<option value={run.id}>{comparisonEra(run)} · {run.engine.toUpperCase()} · {run.profile} · {run.fileName} · {new Date(run.createdAt).toLocaleString()}</option>{/each}</select></label></div>
+		{#if left && right}<div class="compare-grid">{#each [left, right] as run, i}<article class="run-card"><div class="run-title"><span>RUN {i ? 'B' : 'A'}</span><strong>{run.engine.toUpperCase()} <small>· {run.status}</small></strong></div>{#if run.screenshot}<img class="thumb" src={run.screenshot} alt="Saved screenshot for {run.fileName}, {run.engine.toUpperCase()}" />{:else}<div class="thumb empty-thumb">No screenshot saved</div>{/if}<dl><dt>Model</dt><dd>{run.modelId === 'unknown' ? 'Unavailable' : run.modelId}</dd><dt>Comparison scope</dt><dd>{comparisonEra(run)}</dd><dt>Producer source tree</dt><dd class="hash">{run.provenance?.producer.sourceTreeSha256 ?? 'Missing'}</dd><dt>Format</dt><dd>{run.provenance?.artifact.format ?? 'Unrecorded'}</dd><dt>Evidence level</dt><dd>{run.provenance ? 'Provenance matched · operator-attested' : 'File-only · producer not recorded'}</dd><dt>File</dt><dd>{run.fileName}</dd><dt>Source hash</dt><dd class="hash">{modelHash(run) ?? 'Missing'}</dd><dt>Profile</dt><dd>{run.profile}</dd><dt>Environment</dt><dd>{String(run.environment.browser ?? run.environment.userAgent ?? 'Unrecorded')} · {String(run.environment.platform ?? run.environment.os ?? run.environment.timezone ?? 'Unrecorded')}</dd></dl></article>{/each}</div>
 		<div class="warnings" class:clear={comparisonWarnings.length === 0}><strong>{comparisonWarnings.length ? 'Controlled comparison checks' : 'Recorded conditions match'}</strong>{#if comparisonWarnings.length}<ul>{#each comparisonWarnings as warning}<li>{warning}</li>{/each}</ul>{:else}<p>Hashes, environment, camera, profile, and available timings match. This does not establish scientific equivalence.</p>{/if}</div>
 		<p class="table-scroll-note">Swipe sideways to see every comparison value.</p>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -292,7 +303,7 @@
 	{/if}
 	{#if activeTask === 'inspect'}
 	<section id="human-evaluation" class="panel review"><div class="section-title"><div><p class="eyebrow">HUMAN EVALUATION</p><h2>Rate this run</h2></div><p>Use the same scale for every criterion: 1 is lowest, 5 is highest, and N/A means it cannot be judged.</p></div>
-		{#if dataset?.runs.length}<form onsubmit={submitEvaluation}><label class="wide">Ready rendered run<select bind:value={selectedId}>{#each dataset.runs.filter((run) => run.status === 'ready' && run.renderer?.ready) as run}<option value={run.id}>{run.engine.toUpperCase()} · {run.fileName} · {run.modelId === 'unknown' ? 'ID unavailable' : run.modelId} · {run.provenance ? 'provenance-matched' : 'file-only'}</option>{/each}</select></label>
+		{#if dataset?.runs.length}<form onsubmit={submitEvaluation}><label class="wide">Ready rendered run<select bind:value={selectedId}>{#each dataset.runs.filter((run) => run.status === 'ready' && run.renderer?.ready) as run}<option value={run.id}>{comparisonEra(run)} · {run.engine.toUpperCase()} · {run.fileName} · {run.modelId === 'unknown' ? 'ID unavailable' : run.modelId} · {run.provenance ? 'provenance-matched' : 'file-only'}</option>{/each}</select></label>
 		<div class="form-grid"><label>Evaluator pseudonym<input required bind:value={evaluatorId} autocomplete="off" /></label><label>Session ID<input required bind:value={sessionId} autocomplete="off" /></label><label>Original reference ID<input required bind:value={referenceId} autocomplete="off" /></label><label>Reference note<input bind:value={referenceNote} /></label></div>
 		<div class="reference-tools"><div><strong>View against the original</strong><p>Choose an optional local reference image for this session. It stays in this page and is not saved with the dataset. Reference IDs and notes are recorded as supplied; the image is not verified.</p><input bind:this={referenceInput} class="visually-hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif" onchange={selectReference} /><button type="button" onclick={() => referenceInput?.click()}>Choose reference image</button>{#if referenceImageName}<span class="reference-name">{referenceImageName}</span><button type="button" class="clear-button" onclick={clearReferenceImage}>Clear image</button>{/if}</div><div class="reference-compare">{#if referenceImageUrl}<figure><img src={referenceImageUrl} alt="Local original reference image: {referenceImageName}" /><figcaption>Local reference · not stored</figcaption></figure>{:else}<div class="reference-placeholder">Original reference<br />Choose an image to preview</div>{/if}{#if selected?.screenshot}<figure><img src={selected.screenshot} alt="Saved engine rendering for {selected.fileName}" /><figcaption>{selected.engine.toUpperCase()} saved rendering</figcaption></figure>{:else}<div class="reference-placeholder">No saved rendering<br />for this run</div>{/if}</div></div>
 		<div class="rating-list">{#each VISUAL_CRITERIA as criterion}<label>{criterion.label}<select aria-label="{criterion.label} rating" bind:value={ratings[criterion.id]}><option value={null}>N/A</option>{#each [1, 2, 3, 4, 5] as score}<option value={score}>{score}</option>{/each}</select></label>{/each}</div>

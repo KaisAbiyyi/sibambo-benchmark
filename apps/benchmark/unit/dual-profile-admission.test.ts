@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
+import { BomcLoader } from '@sibambo/e4-import';
+import { assertActiveDecoded } from '../src/lib/research/dual-profile';
 import { gzipSync, strToU8 } from 'fflate';
 import { admitHistoricalFile } from '../src/lib/research/historical-admission';
 import { importHistoricalModel } from '../src/lib/research/historical-import';
@@ -10,7 +13,7 @@ const sourceTrees = [CURRENT_EVOLUTION_SOURCE_TREE_SHA256];
 const file = (bytes: Uint8Array) => new File([Uint8Array.from(bytes).buffer], 'synthetic-artifact');
 const bytesForActive = (engine: 'e2' | 'e3' | 'e4', profile: 'exact' | 'visual') => engine === 'e2'
   ? gzipSync(strToU8(JSON.stringify(evolutionCanonicalFixture(profile))))
-  : engine === 'e3' ? evolutionE3Fixture(profile) : bytesFor('e4');
+  : engine === 'e3' ? evolutionE3Fixture(profile) : makeTinyBomc12({ profile });
 async function fixture(engine: 'e2' | 'e3' | 'e4', profile: 'exact' | 'visual') {
   const bytes = bytesForActive(engine, profile);
   const provenance = await provenanceFor(engine, bytes);
@@ -31,6 +34,13 @@ describe('active dual-profile admission (synthetic policy only)', () => {
       expect(admitted.provenance?.artifact.profile).toBe(profile);
       expect(admitted.provenance?.producer.sourceTreeSha256).toBe(sourceTrees[0]);
       expect(admitted.artifactSha256).toBe(provenance.artifact.sha256);
+      if (engine === 'e4') {
+        const decoded = await new BomcLoader().load(admitted.buffer, 'synthetic');
+        expect(decoded.encodingContract?.profile).toBe(profile);
+        expect(decoded.preparedRuntimeScene.groups.length).toBeGreaterThan(0);
+        expect(() => assertActiveDecoded(admitted.provenance, decoded.encodingContract?.profile)).not.toThrow();
+        expect(() => assertActiveDecoded(admitted.provenance, profile === 'exact' ? 'visual' : 'exact')).toThrow(/profile/);
+      }
     });
     test(`${engine} ${profile} rejects wrong source, profile, format, engine, bytes and digest`, async () => {
       const { bytes, provenance } = await fixture(engine, profile);
@@ -78,6 +88,40 @@ describe('decoded active format identity', () => {
       expect(imported.diagnostics.sourceProfile).toBe(profile);
       expect(imported.appearance.assets.length).toBeGreaterThan(0);
       expect(imported.preparedRuntimeScene.groups.length).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('current versus historical comparison evidence', () => {
+  test('decoded profile and embedded source cannot contradict the matched record', async () => {
+    const { assertActiveDecoded } = await import('../src/lib/research/dual-profile');
+    const { provenance } = await fixture('e2', 'exact');
+    expect(() => assertActiveDecoded(provenance, 'visual', sourceTrees[0])).toThrow(/profile/);
+    expect(() => assertActiveDecoded(provenance, 'exact', 'f'.repeat(64))).toThrow(/source tree/);
+    expect(() => assertActiveDecoded(provenance, 'exact')).toThrow(/source tree/);
+    expect(() => assertActiveDecoded(provenance, 'exact', sourceTrees[0])).not.toThrow();
+  });
+  test('historical producer IDs and ready runs never count as current qualification', async () => {
+    const { comparisonEra, isCurrentProvenance, DUAL_PROFILE_SOURCE_TREES } = await import('../src/lib/research/dual-profile');
+    const { provenance } = await fixture('e2', 'exact');
+    expect(isCurrentProvenance(provenance, sourceTrees)).toBe(true);
+    expect(isCurrentProvenance({ ...provenance, engine: 'e1' }, sourceTrees)).toBe(false);
+    expect(comparisonEra({ engine: 'e2', profile: 'exact', provenance })).toBe('Historical / unqualified');
+    expect(DUAL_PROFILE_SOURCE_TREES).not.toContain(sourceTrees[0]);
+  });
+});
+
+// Measured by the F1J coordinator; a source candidate, not an installed-runtime qualification.
+const measuredCandidate = 'bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566';
+describe('explicit measured candidate policy', () => {
+  for (const engine of ['e2', 'e3', 'e4'] as const) for (const profile of ['exact', 'visual'] as const) {
+    test(`${engine} ${profile} admits only the measured new candidate under production policy`, async () => {
+      const { bytes, provenance } = await fixture(engine, profile);
+      const legacy = structuredClone(provenance);
+      provenance.producer.sourceTreeSha256 = measuredCandidate;
+      const admitProduction = (sidecar: unknown) => engine === 'e4' ? admitE4File(file(bytes), sidecar, { profile }) : admitHistoricalFile(file(bytes), engine, sidecar, { profile });
+      await expect(admitProduction(legacy)).rejects.toThrow(/producer|source|candidate/i);
+      expect((await admitProduction(provenance)).provenance?.producer.sourceTreeSha256).toBe(measuredCandidate);
     });
   }
 });

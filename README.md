@@ -68,3 +68,9 @@ The app config selects the Vercel adapter in a Vercel build environment and the 
 ## Multi-agent orchestration
 
 For agent-neutral roadmap tasks, exclusive claims, remote checkpoints, safe recovery, verified Git attribution and integration across all four Sibambo child repositories, read [AGENTS.md](AGENTS.md) and [docs/AGENT-ORCHESTRATION.md](docs/AGENT-ORCHESTRATION.md). This policy does not change the existing evidence or deployment status.
+
+## Dual-profile candidate comparisons (F1L)
+
+New comparison discovery exposes exactly **E2/E3/E4 × Exact/Visual** at `/compare/{engine}?profile=exact|visual`. E2 requires gzip JSON DAG, E3 requires CleanPKG ZIP binary, and E4 requires BOMC 1.2. These routes require a matching sidecar and an explicitly configured measured candidate source tree. The measured F1J source tree `bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566` is admitted as an uncertified source candidate only; historical identities are never automatically promoted and RBZ/install/native qualification remains pending.
+
+Open `/historical` explicitly for existing E1, Research, and earlier captures. `/capture` remains an E4 historical compatibility URL and `/historical/e4` is its explicit archive route. Historical imports retain optional provenance/file-only behavior and the E1 256 MiB cap. Saved datasets remain readable; current comparison selectors exclude historical/unqualified observations by default, with a separate explicit historical view. JSON preserves original records; CSV adds source identity, comparison scope, format, raw bytes and MiB. A candidate observation is not a native qualification row or certification.

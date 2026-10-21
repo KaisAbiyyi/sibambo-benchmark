@@ -182,3 +182,12 @@ afterEach(() => {
 	if (priorWindow === undefined) Reflect.deleteProperty(globalThis, 'window');
 	else Object.defineProperty(globalThis, 'window', { configurable: true, value: priorWindow });
 });
+
+test('run CSV preserves comparison era, producer identity and both artifact units', () => {
+  const record = run({ measurements: { fileBytes: 1048576 }, provenance: provenance({ producer: { label: 'Historical producer', sourceTreeSha256: 'd'.repeat(64) } }), artifactSha256: 'a'.repeat(64) });
+  const csv = exportRunsCsv(JSON.parse(exportData([record])));
+  expect(csv.split('\r\n')[0]).toContain('"comparisonEra","producerSourceTreeSha256","artifactFormat","fileMiB"');
+  expect(csv).toContain('Historical / unqualified');
+  expect(csv).toContain('d'.repeat(64));
+  expect(csv).toContain('"tiered-json","1",');
+});

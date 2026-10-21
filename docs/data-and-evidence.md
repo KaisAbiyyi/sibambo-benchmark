@@ -58,3 +58,9 @@ Visual evaluations use seven descriptive criteria on a 1–5 scale, where higher
 E4 remains **candidate_pending_cross_model_validation**. Cross-model validation, historical-viewer parity, producer authenticity beyond recorded attestation, representative ground-truth comparison, and certification remain unproven. A configured deployment or successful capture does not close those evidence gaps.
 
 For route and storage behavior, see [Architecture](architecture.md).
+
+## F1L current candidate evidence
+
+The optional-sidecar/file-only behavior above applies to historical routes. Current `/compare/{e2,e3,e4}` admission requires matching provenance and an explicit measured candidate source tree, with no fallback to file-only when identity, profile, format, bytes or digest disagree. Current E2 is gzip JSON DAG; current E3 is ZIP binary CleanPKG; E4 remains BOMC 1.2. The source policy does not authenticate the producer or establish an installed runtime.
+
+Current comparison selectors exclude historical/unqualified observations by default; explicit historical comparisons remain available and labeled. Mixed producer source trees are marked **mixed-runtime illustrative**, never controlled size or speedup proof. Raw artifact bytes and MiB (bytes / 1,048,576) are shown and exported alongside source identity. Existing null timing/memory values stay unavailable. E2/E3 worker parse/adaptation times are now measured by the existing adapter; E4 separate parse/adaptation remains null. No UI observation count supplies the 30 native acceptance rows, and no historical record is promoted into that corpus.

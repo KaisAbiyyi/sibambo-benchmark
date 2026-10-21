@@ -6,8 +6,12 @@ export const ACTIVE_PROFILES = ['exact', 'visual'] as const;
 export type ActiveEngine = typeof ACTIVE_ENGINES[number];
 export type ActiveProfile = typeof ACTIVE_PROFILES[number];
 export const ACTIVE_FORMATS: Record<ActiveEngine, EngineFormat> = { e2: 'canonical-v3', e3: 'cleanpkg', e4: 'bomc-1.2' };
-// No automatic promotion of historical identities. F1J must supply a measured, reviewed candidate.
-export const DUAL_PROFILE_SOURCE_TREES: readonly string[] = [];
+// Measured by F1J canonical EvolutionExporter.source_tree_sha256 on 2026-10-21.
+// Source-only uncertified candidate: no RBZ/install/native acceptance is inferred.
+// Historical identities remain restricted to their separate reader policies.
+export const DUAL_PROFILE_SOURCE_TREES: readonly string[] = [
+  'bc6627280011b30033404d4f1bc131fea25c626f3240e0ea13370ab5051b2566'
+];
 export type ActiveAdmission = { profile: ActiveProfile; sourceTrees?: readonly string[] };
 
 export function activePolicy(engine: EngineId, selection: ActiveAdmission) {
