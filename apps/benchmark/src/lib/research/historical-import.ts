@@ -15,6 +15,7 @@ export type HistoricalImportedModel = {
 	counts: { faces: number; entities: number | null; instances: number | null; meshes: number };
 	diagnostics: {
 		format: EngineFormat;
+		sourceTreeSha256?: string;
 		sourceProfile: string;
 		textureReferences: number;
 		limitations: string[];
@@ -81,7 +82,7 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			return {
 				...modern,
 					diagnostics: {
-						format: 'cleanpkg', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						format: 'cleanpkg', sourceProfile: modern.profile, sourceTreeSha256: modern.diagnostics.sourceTreeSha256, textureReferences: modern.diagnostics.textureReferences,
 						limitations: modern.diagnostics.limitations, cleanpkg: { version: modern.diagnostics.version },
 						solidPreparationPasses: modern.diagnostics.solidPreparationPasses
 					}
@@ -122,7 +123,7 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			return {
 				...modern,
 					diagnostics: {
-						format: 'tiered-json', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						format: 'tiered-json', sourceProfile: modern.profile, sourceTreeSha256: modern.diagnostics.sourceTreeSha256, textureReferences: modern.diagnostics.textureReferences,
 						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
 					}
 			};
@@ -138,7 +139,7 @@ async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8A
 			return {
 				...modern,
 					diagnostics: {
-						format: 'canonical-v3', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						format: 'canonical-v3', sourceProfile: modern.profile, sourceTreeSha256: modern.diagnostics.sourceTreeSha256, textureReferences: modern.diagnostics.textureReferences,
 						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
 					}
 			};
