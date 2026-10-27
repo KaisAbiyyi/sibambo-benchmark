@@ -31,3 +31,7 @@ For a parent unit involving multiple repositories, record SHA and CI for **all f
 ## F1I contract checkpoint and user execution override
 
 [Dual-profile v2 contract](contracts/evolution-dual-profile-v2.md) and [machine-readable pins](contracts/evolution-dual-profile-v2.json) define the six target choices and historical-read boundary. F1I documentation contract is FROZEN_REVIEWED; no runtime migration is implied. F1J is **HOLD BY USER**. F1K proceeds only with isolated proof tooling until Rooms resource release; its native acceptance also waits F1J. [Coordination record](https://github.com/KaisAbiyyi/sibambo/issues/2).
+
+## SIB-F1L execution authorization — 2026-10-21
+
+The latest owner instruction supersedes the historical F1J HOLD above: defer further F1K work, perform feasible F1J source migration, then F1L/F1M. Frozen F1I contract files remain unchanged as historical pins. F1L is CLAIMED by Codex (session `sib-f1jlm-20261021`, generation 1), branch `codex/sib-f1l-dual-profile-20261021`, base `94abe04b8f3917d5e0eb6e3aa0f521174bfc66f5`, lock `benchmark-profile-admission`; coordinator claim [benchmark issue #4](https://github.com/KaisAbiyyi/sibambo-benchmark/issues/4). See [execution receipt](receipts/SIB-F1L-2026-10-21.md). Native/browser/human qualification remains separate from source migration.

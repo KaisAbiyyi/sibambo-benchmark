@@ -35,7 +35,7 @@ export type EvolutionDocumentLoadResult = {
 	scenes: SceneProfile[];
 	activeSceneId: string | null;
 	clipPlanes: ClipPlaneRecord[];
-	diagnostics: { textureReferences: number; limitations: string[]; version: string; solidPreparationPasses: number };
+	diagnostics: { sourceTreeSha256: string; textureReferences: number; limitations: string[]; version: string; solidPreparationPasses: number };
 };
 
 type CanonicalGraph = Json & {
@@ -111,6 +111,7 @@ export function loadEvolutionE1(document: Json): EvolutionDocumentLoadResult {
 		activeSceneId: scenes.find((scene) => scene.isActiveAtExport)?.id ?? scenes[0]?.id ?? null,
 		clipPlanes,
 		diagnostics: {
+			sourceTreeSha256: String(document.evolution && (document.evolution as Json).source_tree_sha256),
 			textureReferences: materials.runtime.filter((material) => material.textureAsset).length,
 			limitations: built.fallbackCount ? [`${built.fallbackCount} image/text fallback nodes are retained as metadata but are not drawn by the historical Benchmark viewport.`] : [],
 				version: '2.2',
@@ -140,6 +141,7 @@ export function loadEvolutionCanonical(graph: CanonicalGraph, engine: Extract<Mo
 		activeSceneId: scenes.find((scene) => scene.isActiveAtExport)?.id ?? scenes[0]?.id ?? null,
 		clipPlanes,
 		diagnostics: {
+			sourceTreeSha256: String(graph.evolution.source_tree_sha256),
 			textureReferences: materials.runtime.filter((material) => material.textureAsset).length,
 			limitations: built.fallbackCount ? [`${built.fallbackCount} image/text fallback nodes are retained as metadata but are not drawn by the historical Benchmark viewport.`] : [],
 				version: engine === 'e2' ? '3.1.0' : '1.1.0',

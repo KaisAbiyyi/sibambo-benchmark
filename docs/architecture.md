@@ -52,3 +52,9 @@ An app-only copy cannot resolve the workspace imports or compute its build ident
 If a Vercel project is configured, it should use **apps/benchmark** as its Root Directory and include source files outside that directory for the shared packages and build helper. The hosted Bun workspace installation and standalone hosted build remain unverified; see [Vercel deployment](deployment.md). The Svelte config selects **@sveltejs/adapter-vercel** in the Vercel build environment and **@sveltejs/adapter-node** locally; leave output handling to the adapter.
 
 In a configured Vercel deployment, Vercel serves the app routes and GET functions. The app does not persist browser local storage or include a hosted capture store.
+
+## F1L active and historical boundary
+
+`/compare/e2`, `/compare/e3`, and `/compare/e4` select only Exact/Visual and reuse the existing format-specific workers and viewports. Strict active admission checks engine, profile, honest format signature, measured producer source-tree policy, digest and byte count. Decoded profiles must match the sidecar; E2/E3 embedded producer identities must also match before replacing the loaded session. Active rejection uses the existing rollback path. No E1 route or Research selection is admitted here.
+
+`/historical` explicitly links the existing E1/E2/E3 readers plus `/historical/e4`; `/capture` keeps its historical E4 compatibility behavior. Historical saved records and sidecar policies remain available. Active catalog discovery filters to current provenance by default; `scope=historical` explicitly requests the compatible archive (including current rows), and artifact-by-ID reads remain available. The publication catalog stays empty. Current observations carry `diagnostics.comparisonScope=dual-profile-v2`; older records are never automatically relabeled current.

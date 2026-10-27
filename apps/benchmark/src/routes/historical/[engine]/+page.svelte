@@ -4,6 +4,8 @@
 	import { page } from '$app/state';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import type { BenchmarkRun, RendererEvidence } from '$lib/research/types';
+	import ComparisonProfile from '$lib/research/ComparisonProfile.svelte';
+	import { assertActiveDecoded, type ActiveProfile } from '$lib/research/dual-profile';
 	import { admitHistoricalFile } from '$lib/research/historical-admission';
 	import { loadHistoricalInWorker } from '$lib/research/historical-worker-client';
 	import type { HistoricalEngine } from '$lib/research/historical-import';
@@ -12,11 +14,14 @@
 	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import { loadedModelTabTitle as resolveLoadedModelTabTitle } from '$lib/model-tab-title';
 	import { readBoundedJsonText } from '@sibambo/provenance';
-	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode } from '@sibambo/viewport';
+	import { legacyViewModeFromDisplayState } from '@sibambo/viewport/display-state';
+	import type { FaceStyle, PreparedSceneViewport, ViewEffects, ViewMode } from '@sibambo/viewport';
 
+	let { active = false, comparisonProfile = 'exact' }: { active?: boolean; comparisonProfile?: ActiveProfile } = $props();
+	const admissionSelection = $derived(active ? { profile: comparisonProfile } : undefined);
 	const build = __SIBAMBO_APP_BUILD__;
 	const engine = $derived(['e1', 'e2', 'e3'].includes(page.params.engine ?? '') ? page.params.engine as HistoricalEngine : null);
-	const defaultTitle = $derived(engine ? `${engine.toUpperCase()} historical capture · Benchmark` : 'Historical capture · Benchmark');
+	const defaultTitle = $derived(engine ? `${engine.toUpperCase()} ${active ? 'comparison' : 'historical capture'} · Benchmark` : 'Historical capture · Benchmark');
 	const engineNames: Record<HistoricalEngine, string> = { e1: 'Tiered JSON 2.0 / Evolution 2.2', e2: 'Canonical JSON v3 / Evolution 3.1', e3: 'CleanPKG 1.0 / Evolution 1.1' };
 	type LoadedHistoricalState = {
 		result: Awaited<ReturnType<typeof loadHistoricalInWorker>> | null; run: BenchmarkRun | null;
@@ -137,7 +142,7 @@
 		busy = true; error = ''; notice = '';
 		try {
 			const manifest = JSON.parse(await readBoundedJsonText(sidecarFile, 'Provenance sidecar')) as unknown;
-			const admitted = await admitHistoricalFile(sourceFile, engine, manifest);
+			const admitted = await admitHistoricalFile(sourceFile, engine, manifest, admissionSelection);
 			if (!admitted.provenance) throw new Error(admitted.evidenceIssue ?? 'The selected source record did not match.');
 			if (admitted.artifactSha256 !== run.artifactSha256) throw new Error('This source record does not match the model currently loaded.');
 				const artifactProfile = result.diagnostics.sourceProfile;
@@ -175,7 +180,7 @@
 				try { manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown; }
 				catch (cause) { evidenceIssue = cause instanceof Error ? cause.message : 'The provenance sidecar could not be read.'; }
 			}
-			const admitted = await admitHistoricalFile(file, engine, manifest);
+			const admitted = await admitHistoricalFile(file, engine, manifest, admissionSelection);
 			evidenceIssue ??= admitted.evidenceIssue;
 			if (request !== generation) return;
 			loadStatus = 'Starting the Benchmark import worker…';
@@ -187,6 +192,7 @@
 			const workerRoundTripMs = performance.now() - workerStartedAt;
 			if (request !== generation) return;
 				const artifactProfile = imported.diagnostics.sourceProfile;
+			if (active) assertActiveDecoded(admitted.provenance, artifactProfile, imported.diagnostics.sourceTreeSha256);
 			let matchedProvenance = admitted.provenance;
 			if (matchedProvenance && artifactProfile !== matchedProvenance.artifact.profile) {
 				evidenceIssue = 'The artifact profile does not match the provenance record.';
@@ -219,6 +225,7 @@
 						sceneCount: imported.scenes.length, clipPlaneCount: imported.clipPlanes.length
 				},
 				diagnostics: {
+					comparisonScope: active ? 'dual-profile-v2' : 'historical',
 					instrumentManifest: build, sourceFormat: imported.diagnostics, timingDefinitions: {
 						admissionMs: 'Artifact size, SHA-256, and engine-specific format signature checks; a sidecar adds optional producer-policy and hash matching.',
 						fileReadMs: 'File.arrayBuffer duration; excludes hash verification.',
@@ -308,10 +315,11 @@
 <svelte:head><title>{modelTabTitle ?? defaultTitle}</title><meta name="description" content="Capture local historical E1–E3 rendering observations in the Benchmark app." /></svelte:head>
 
 <main data-app="benchmark-historical" class:loaded-model={Boolean(result && run)}>
-	<BenchmarkHeader current="historical" historicalEngine={engine ?? 'e1'} />
+	<BenchmarkHeader current={active ? 'compare' : 'historical'} historicalEngine={engine ?? 'e1'} />
 	<div class="historical-content">
+		{#if active}<ComparisonProfile engine={engine ?? 'e2'} profile={comparisonProfile} />{:else}<p>Historical read-only · excluded from current native qualification.</p>{/if}
 	<section class="toolbar">
-			{#if !result}<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · JSON 2.0 / 2.2</option><option value="e2">E2 · Canonical 3.0 / 3.1</option><option value="e3">E3 · CleanPKG 1.0 / 1.1</option></select></label>{/if}
+			{#if !active && !result}<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · JSON 2.0 / 2.2</option><option value="e2">E2 · Canonical 3.0 / 3.1</option><option value="e3">E3 · CleanPKG 1.0 / 1.1</option></select></label>{/if}
 		<label class="visually-hidden">Artifact<input bind:this={sourceInput} type="file" accept={engine === 'e1' ? '.json,application/json' : engine === 'e2' ? '.json,.gz,application/json,application/gzip' : '.cleanpkg,application/octet-stream'} onchange={stageSource} disabled={busy || !engine} /></label>
 		<label class="visually-hidden">Provenance sidecar<input bind:this={sidecarInput} type="file" accept=".json,application/json" onchange={stageSidecar} disabled={busy || !engine} /></label>
 		{#if busy}<button type="button" class="secondary" onclick={cancelLoad}>Cancel</button><output>{loadStatus}</output>{/if}
@@ -322,9 +330,9 @@
 				<summary>More controls</summary>
 				<div class="toolbar-more-content">
 					<span class="divider"></span>
-						<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · JSON 2.0 / 2.2</option><option value="e2">E2 · Canonical 3.0 / 3.1</option><option value="e3">E3 · CleanPKG 1.0 / 1.1</option></select></label>
+						{#if !active}<label>Historical engine<select value={engine ?? ''} onchange={(event) => { const next = (event.currentTarget as HTMLSelectElement).value; if (['e1', 'e2', 'e3'].includes(next)) void goto(`/historical/${next}`); }}><option value="e1">E1 · JSON 2.0 / 2.2</option><option value="e2">E2 · Canonical 3.0 / 3.1</option><option value="e3">E3 · CleanPKG 1.0 / 1.1</option></select></label>{/if}
 					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
-					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Add provenance JSON (optional)</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
+					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>{active ? 'Add required provenance JSON' : 'Add provenance JSON (optional)'}</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
 					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
 					<button class="primary" type="button" onclick={loadModel} disabled={busy || !sourceFile || !engine}>{busy ? 'Checking…' : 'Open model file'}</button>
 					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
@@ -341,25 +349,25 @@
 	{#if !engine}<p class="error" role="alert">Choose a registered historical engine route (E1, E2, or E3).</p>
 	{:else if result && run}
 		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · {engine.toUpperCase()}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances?.toLocaleString() ?? 'N/A'} native instances</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Open the dataset" href="/">Open the dataset →</a></section>
-			<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · {engine.toUpperCase()} · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>{engineNames[engine]} rendering observation</h1><p>The selected {engine.toUpperCase()} artifact is checked and parsed by this app's worker. A matching optional source record adds provenance details. A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>Historical producer</dt><dd>{run.provenance?.producer.sourceTreeSha256 ?? run.provenance?.producer.commitSha ?? 'Not recorded · file-only'}</dd><dt>App commit</dt><dd>{build.commit}</dd><dt>App fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Scenes</dt><dd>{result.scenes.length} · {result.clipPlanes.length} clip planes</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></details></aside></div>
+			<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Historical model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · {engine.toUpperCase()} · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>{engineNames[engine]} rendering observation</h1><p>The selected {engine.toUpperCase()} artifact is checked and parsed by this app's worker. {active ? 'A matching source record is required for a current candidate.' : 'A matching optional source record adds provenance details.'} A rendered observation is saved only when you choose “Capture and save.”</p><dl><dt>Artifact SHA-256</dt><dd>{run.artifactSha256}</dd><dt>{active ? 'Candidate producer' : 'Historical producer'}</dt><dd>{run.provenance?.producer.sourceTreeSha256 ?? run.provenance?.producer.commitSha ?? 'Not recorded · file-only'}</dd><dt>App commit</dt><dd>{build.commit}</dd><dt>App fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Source format</dt><dd>{result.diagnostics.format} · {result.diagnostics.sourceProfile}</dd><dt>Geometry buffers</dt><dd>{result.preparedRuntimeScene.meshes.length}</dd><dt>Scenes</dt><dd>{result.scenes.length} · {result.clipPlanes.length} clip planes</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textureReferences} references</dd></dl>{#if result.diagnostics.limitations.length}<details open><summary>Evidence limits</summary><ul>{#each result.diagnostics.limitations as limitation}<li>{limitation}</li>{/each}</ul></details>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify(result.diagnostics, null, 2)}</pre></details></details></aside></div>
 	{:else}
 		<div class="empty-workspace">
 			<section class="empty viewport" aria-labelledby="historical-empty-title">
 				<div class="empty-dropzone">
 					<span class="empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 16-9 5-9-5V8l9-5 9 5v8Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg></span>
 					<h1 id="historical-empty-title">{engineNames[engine]} rendering observation</h1>
-					<p>Choose one file in the selected engine's format. Benchmark checks its size and content before parsing; a provenance JSON can optionally add source details.</p>
+					<p>{active ? 'Choose the selected format and its matching provenance JSON. Engine, profile, source tree, digest and bytes must match before importing a current candidate.' : "Choose one file in the selected engine's format. Benchmark checks its size and content before parsing; a provenance JSON can optionally add source details."}</p>
 					<div class="file-pickers">
 						<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Choose model file</button><span>{sourceFile?.name ?? 'No model selected'}</span>
 					</div>
-					<details class="optional-source-record"><summary>Source record details (optional){sidecarFile ? ' · selected' : ''}</summary><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Choose provenance JSON</button><span>{sidecarFile?.name ?? 'File-only · producer not recorded'}</span></details>
+					<details class="optional-source-record" open={active}><summary>{active ? 'Required source record' : 'Source record details (optional)'}{sidecarFile ? ' · selected' : ''}</summary><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Choose provenance JSON</button><span>{sidecarFile?.name ?? (active ? 'Matching provenance JSON required' : 'File-only · producer not recorded')}</span></details>
 					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile || !engine}>{busy ? 'Checking…' : 'Open model file'}</button>
 				</div>
 			</section>
 			<aside class="guided-panel" aria-label="Historical capture workflow">
-				<p class="eyebrow">E1–E3 · HISTORICAL ENGINE</p><h2>{engineNames[engine]}</h2>
+				<p class="eyebrow">{active ? 'CURRENT COMPARISON' : 'E1–E3 · HISTORICAL ENGINE'}</p><h2>{engineNames[engine]}</h2>
 					<p>{engine === 'e2' ? 'Canonical 3.0 and Evolution 3.1 JSON may be gzip-compressed; bounded inflation is performed in the worker.' : engine === 'e3' ? 'Legacy CleanPKG 1.0 and Evolution 1.1 are opened and decoded by version-aware Benchmark adapters.' : 'Tiered JSON accepts legacy schema 2.0 and Evolution schema 2.2 with Visual, Research, or Exact fidelity.'}</p>
-				<ol class="workflow-steps"><li><strong>Choose an engine</strong><span>Switch between E1, E2, and E3 from the selector above.</span></li><li><strong>Open one artifact</strong><span>The route checks the selected format. A sidecar is optional and must match before it adds source details.</span></li><li><strong>Record your observation</strong><span>Save only after the viewport is ready; runs stay in this browser.</span></li></ol>
+				<ol class="workflow-steps"><li><strong>Choose an engine</strong><span>Switch between E1, E2, and E3 from the selector above.</span></li><li><strong>Open one artifact</strong><span>The active route requires matching provenance. Historical routes allow file-only observations.</span></li><li><strong>Record your observation</strong><span>Save only after the viewport is ready; runs stay in this browser.</span></li></ol>
 				<p class="limitations">Historical exporter captures are still required for parity review. Synthetic adapter tests establish parser behavior only.</p>
 				<a class="text-link" href="/">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
 			</aside>

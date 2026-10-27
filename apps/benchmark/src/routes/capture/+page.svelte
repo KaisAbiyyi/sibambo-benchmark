@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { beforeNavigate } from '$app/navigation';
 	import { onDestroy, onMount, tick } from 'svelte';
+	import ComparisonProfile from '$lib/research/ComparisonProfile.svelte';
+	import { assertActiveDecoded, type ActiveProfile } from '$lib/research/dual-profile';
 	import { admitE4File } from '$lib/research/e4-admission';
 	import { loadE4InWorker } from '$lib/research/e4-worker-client';
 	import { saveRun } from '$lib/research/dataset';
@@ -10,9 +12,12 @@
 	import { loadedModelTabTitle as resolveLoadedModelTabTitle } from '$lib/model-tab-title';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	import type { BenchmarkRun, RendererEvidence, ResearchProvenance } from '$lib/research/types';
-	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode, type ViewportPick } from '@sibambo/viewport';
+	import { legacyViewModeFromDisplayState } from '@sibambo/viewport/display-state';
+	import type { FaceStyle, PreparedSceneViewport, ViewEffects, ViewMode, ViewportPick } from '@sibambo/viewport';
 	import type { AdaptedBomcResult } from '@sibambo/e4-import';
 
+	let { active = false, comparisonProfile = 'exact' }: { active?: boolean; comparisonProfile?: ActiveProfile } = $props();
+	const admissionSelection = $derived(active ? { profile: comparisonProfile } : undefined);
 	const build = __SIBAMBO_APP_BUILD__;
 	type RegisteredCaptureOption = { id: string; label: string; provenance: ResearchProvenance; url: string };
 	type LoadedCaptureState = {
@@ -63,7 +68,7 @@
 		const syncEvidenceSheet = () => evidenceExpanded = !phoneLayout.matches;
 		syncEvidenceSheet();
 		phoneLayout.addEventListener('change', syncEvidenceSheet);
-		void fetch('/api/research/catalog?engine=e4', { cache: 'no-store' }).then(async (response) => {
+		void fetch(`/api/research/catalog?engine=e4&scope=${active ? 'active' : 'historical'}`, { cache: 'no-store' }).then(async (response) => {
 			if (!response.ok) throw new Error('Registered capture catalog is unavailable.');
 			registeredCaptures = await response.json() as RegisteredCaptureOption[];
 			catalogStatus = registeredCaptures.length ? `${registeredCaptures.length} registered E4 capture(s) available.` : 'No registered local E4 capture is available. You can open a BOMC file directly.';
@@ -162,7 +167,7 @@
 		busy = true; error = ''; notice = '';
 		try {
 			const manifest = JSON.parse(await readBoundedJsonText(sidecarFile, 'Provenance sidecar')) as unknown;
-			const admitted = await admitE4File(sourceFile, manifest);
+			const admitted = await admitE4File(sourceFile, manifest, admissionSelection);
 			if (!admitted.provenance) throw new Error(admitted.evidenceIssue ?? 'The selected source record did not match.');
 			if (admitted.artifactSha256 !== run.artifactSha256) throw new Error('This source record does not match the model currently loaded.');
 			if (result.encodingContract?.profile !== admitted.provenance.artifact.profile) throw new Error('BOMC encoding profile does not match the provenance record.');
@@ -200,7 +205,7 @@
 				try { manifest = JSON.parse(await readBoundedJsonText(sidecar, 'Provenance sidecar')) as unknown; }
 				catch (cause) { evidenceIssue = cause instanceof Error ? cause.message : 'The provenance sidecar could not be read.'; }
 			}
-			const admitted = await admitE4File(file, manifest);
+			const admitted = await admitE4File(file, manifest, admissionSelection);
 			evidenceIssue ??= admitted.evidenceIssue;
 			if (request !== generation) return;
 			const workerStarted = performance.now();
@@ -210,6 +215,7 @@
 			});
 			const workerWallMs = performance.now() - workerStarted;
 			if (request !== generation) return;
+			if (active) assertActiveDecoded(admitted.provenance, imported.encodingContract?.profile);
 			let matchedProvenance = admitted.provenance;
 			if (matchedProvenance && imported.encodingContract?.profile !== matchedProvenance.artifact.profile) {
 				evidenceIssue = 'BOMC encoding profile does not match the provenance record.';
@@ -242,6 +248,7 @@
 					sceneCount: imported.scenes.length, clipPlaneCount: imported.clipPlanes?.length ?? 0
 				},
 				diagnostics: {
+					comparisonScope: active ? 'dual-profile-v2' : 'historical',
 					bomc: imported.diagnostics, encodingContract: imported.encodingContract ?? null, instrumentManifest: build,
 						timingDefinitions: {
 							admissionMs: 'Artifact SHA-256 and BOMC 1.2 header checks, with optional provenance policy and hash matching when a sidecar is supplied; file reading is recorded separately.',
@@ -369,7 +376,8 @@
 <svelte:head><title>{modelTabTitle}</title><meta name="description" content="Open one BOMC 1.2 model file and record a local rendering observation." /></svelte:head>
 
 <main data-app="benchmark-capture" class:loaded-model={Boolean(result && run)}>
-	<BenchmarkHeader current="capture" />
+	<BenchmarkHeader current={active ? 'compare' : 'capture'} />
+	{#if active}<ComparisonProfile engine="e4" profile={comparisonProfile} />{:else}<p>Historical read-only · excluded from current native qualification.</p>{/if}
 	<div class="capture-content">
 	<section class="toolbar">
 		{#if !result}<label>Registered capture<select aria-label="Registered E4 capture" value={selectedCaptureId} onchange={stageRegisteredCapture}><option value="">Choose a local capture</option>{#each registeredCaptures as capture}<option value={capture.id}>{capture.label} · {capture.provenance.artifact.profile}</option>{/each}</select></label>{/if}
@@ -385,7 +393,7 @@
 					<span class="divider"></span>
 					{#if result}<label>Registered capture<select aria-label="Registered E4 capture" value={selectedCaptureId} onchange={stageRegisteredCapture}><option value="">Choose a local capture</option>{#each registeredCaptures as capture}<option value={capture.id}>{capture.label} · {capture.provenance.artifact.profile}</option>{/each}</select></label>{/if}
 					<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Change artifact</button><span class="toolbar-file-name" title={sourceFile?.name}>{sourceFile?.name ?? 'No artifact selected'}</span>
-					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Add provenance JSON (optional)</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
+					<button type="button" class="secondary" onclick={() => sidecarInput?.click()}>{active ? 'Add required provenance JSON' : 'Add provenance JSON (optional)'}</button><span class="toolbar-file-name" title={sidecarFile?.name}>{sidecarFile?.name ?? 'Producer not recorded'}</span>
 					{#if sidecarFile}<button type="button" class="secondary" onclick={matchSidecarToCurrentRun} disabled={busy || saved}>Match provenance to this observation</button>{/if}
 					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile}>{busy ? 'Checking…' : 'Open model file'}</button>
 					<button type="button" onclick={() => viewport?.view('top')}>Top</button><button type="button" onclick={() => viewport?.view('front')}>Front</button><button type="button" onclick={() => viewport?.view('iso')}>Iso</button>
@@ -402,9 +410,9 @@
 	{#if result && run}
 		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · E4 · {result.diagnostics.version}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances.toLocaleString()} instances · {result.counts.meshes.toLocaleString()} meshes</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Evaluate this run" href={`/?run=${encodeURIComponent(run.id)}`}>Evaluate this run →</a></section>
 		{#if result.scenes.length}
-			<nav class="scene-tabs" role="tablist" aria-label="Scenes">
+			<div class="scene-tabs" role="tablist" aria-label="Scenes">
 				{#each result.scenes as scene}<button type="button" role="tab" aria-selected={scene.id === sceneId} class:active={scene.id === sceneId} onclick={() => activateScene(scene.id)}>{scene.name || scene.id}</button>{/each}
-			</nav>
+			</div>
 		{/if}
 		<div class="workspace" class:evidence-expanded={evidenceExpanded}><div class="viewport-frame"><div class="viewport" bind:this={viewportHost} aria-label="Benchmark model viewport"></div><p class="touch-hint">Touch: one finger orbits · two fingers pan and zoom.</p></div><aside><details class="evidence-sheet" bind:open={evidenceExpanded}><summary>Run evidence · E4 · {run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</summary><h1>Rendering observation</h1><p>Record a separate run after the first frame and requested textures settle. Importing a file alone does not create a saved run.</p><p class="limitations">E4 is a research candidate pending cross-model validation. An admitted artifact or saved observation does not certify exporter parity.</p><dl><dt>Artifact SHA-256</dt><dd>{artifactSha256}</dd><dt>Consumer commit</dt><dd>{build.commit}</dd><dt>Consumer fingerprint</dt><dd>{build.sourceSha256}</dd><dt>Producer record</dt><dd>{provenance ? `${provenance.producer.label} · ${provenance.capture.method}` : 'Not recorded · file-only'}</dd><dt>Source model hash</dt><dd>{provenance?.model.sourceSha256 ?? 'Unavailable'}</dd><dt>Faces / instances / meshes</dt><dd>{result.counts.faces.toLocaleString()} / {result.counts.instances.toLocaleString()} / {result.counts.meshes.toLocaleString()}</dd><dt>Source edges</dt><dd>{result.preparedRuntimeScene.edgeSets?.length ?? 0} sets · {result.preparedRuntimeScene.solidEdgeSets?.length ?? 0} Solid sets</dd><dt>Textures</dt><dd>{result.appearance.assets.length} assets · {result.diagnostics.textures} references</dd></dl>{#if picked}<section class="pick"><h2>Picked source geometry</h2><dl><dt>Mesh / definition</dt><dd>{picked.sourceMeshIndex} / {picked.definitionIndex}</dd><dt>Occurrence</dt><dd>{picked.occurrenceHandle ?? picked.occurrenceIndex ?? 'Unavailable'}</dd><dt>Source face</dt><dd>{picked.sourceFaceIndex ?? 'Unavailable'}</dd></dl></section>{/if}<details><summary>Importer diagnostics</summary><pre>{JSON.stringify({ encodingContract: result.encodingContract, timings: result.diagnostics.timings, coverage: result.diagnostics.coverage, occurrences: result.diagnostics.occurrences }, null, 2)}</pre></details></details></aside></div>
 	{:else}
@@ -413,18 +421,18 @@
 				<div class="empty-dropzone">
 					<span class="empty-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 16-9 5-9-5V8l9-5 9 5v8Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg></span>
 					<h1 id="capture-empty-title">Record a rendering observation</h1>
-					<p>Choose a registered capture or open one BOMC 1.2 file. A provenance JSON is optional and can record its source details.</p>
+					<p>{active ? 'Choose a current BOMC 1.2 artifact and matching provenance JSON for the selected profile.' : 'Choose a registered capture or open one BOMC 1.2 file. A provenance JSON is optional and can record its source details.'}</p>
 					<div class="file-pickers">
 						<button type="button" class="secondary" onclick={() => sourceInput?.click()}>Choose model file</button><span>{sourceFile?.name ?? 'No model selected'}</span>
 					</div>
-					<details class="optional-source-record"><summary>Source record details (optional){sidecarFile ? ' · selected' : ''}</summary><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Choose provenance JSON</button><span>{sidecarFile?.name ?? 'File-only · producer not recorded'}</span></details>
+					<details class="optional-source-record" open={active}><summary>{active ? 'Required source record' : 'Source record details (optional)'}{sidecarFile ? ' · selected' : ''}</summary><button type="button" class="secondary" onclick={() => sidecarInput?.click()}>Choose provenance JSON</button><span>{sidecarFile?.name ?? (active ? 'Matching provenance JSON required' : 'File-only · producer not recorded')}</span></details>
 					<button type="button" class="primary" onclick={loadModel} disabled={busy || !sourceFile}>{busy ? 'Checking…' : 'Open model file'}</button>
 				</div>
 			</section>
 			<aside class="guided-panel" aria-label="Capture workflow">
 				<p class="eyebrow">E4 · RESEARCH WORKSPACE</p><h2>Capture a model view</h2>
 				<p>Record a separate run after the first frame and requested textures settle. Importing a file alone does not save research data.</p>
-				<ol class="workflow-steps"><li><strong>Choose a model file</strong><span>Use a registered capture or select one BOMC 1.2 file.</span></li><li><strong>Review its evidence label</strong><span>File-only checks the artifact. A matching optional record adds source details.</span></li><li><strong>Save when ready</strong><span>Runs start in memory. “Capture and save” adds one to this browser’s dataset.</span></li></ol>
+				<ol class="workflow-steps"><li><strong>Choose a model file</strong><span>Use a registered capture or select one BOMC 1.2 file.</span></li><li><strong>Review its evidence label</strong><span>{active ? 'Matching producer, profile, format and artifact identity are required.' : 'File-only checks the artifact. A matching optional record adds source details.'}</span></li><li><strong>Save when ready</strong><span>Runs start in memory. “Capture and save” adds one to this browser’s dataset.</span></li></ol>
 				<p class="catalog-status" role="status">{catalogStatus}</p>
 				<p class="limitations">E4 remains a research candidate. This page records observations and does not certify a model.</p>
 				<a class="text-link" href="/">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
