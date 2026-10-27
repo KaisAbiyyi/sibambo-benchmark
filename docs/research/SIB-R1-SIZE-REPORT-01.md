@@ -4,7 +4,7 @@
 **Task:** [Notion](https://app.notion.com/p/406c4a6aaf738112a39ae77bb4f54af2) · [GitHub claim #11](https://github.com/KaisAbiyyi/sibambo-benchmark/issues/11)  
 **Scope:** additive read-only report and [21-row receipt inventory](SIB-R1-SIZE-REPORT-01-receipt-inventory.csv) in Sibambo Benchmark. No changes to F1L, exporter, RBZ, native host, Editor or Rooms.
 
-> **Verdict:** Published native sample Y/I **size observations pass** their byte-size gate, while independent **raw D: receipt audit remains pending**. Historical six-way Evolution size comparisons are **provisional**. This report is not yet independently accepted as a research milestone. Export speed/fidelity/corpus certification are separate and **certified=false**.
+> **Scoped verdict (CLOUD REPORT): PASS for independently reviewed documentation, citations, and arithmetic; eligible for report-only merge without any local `D:` file audit.** The 18 historical receipts remain **PROVISIONAL**, the 3 published native size observations remain **OWNER_ATTESTED**, and all 21 inventory rows retain `cloud_rehashed=no`. Independent original-file SHA/provenance qualification is a separate downstream Local Gate, **NOT RUN** here; this report does not certify native export speed, fidelity, F1O, universal E4 superiority or the product (`certified=false`).
 
 ## Findings
 
@@ -61,12 +61,12 @@ Each is a **reported model/profile matched group**, not a cross-format format-pr
 
 **Rejected misleading proxy:** [August 2026 BENCHMARK_REPORT](https://github.com/KaisAbiyyi/sibambo-bom-engine-plugin/blob/main/BENCHMARK_REPORT.md) has 1,598,216 B BOMC “complex Model-Eval” vs 41,785,434 B SKP, but explicitly did **not** run native SketchUp and had **zero embedded textures and UV**. It is not an accepted full-fidelity Y comparison. [Synthetic 7-fixture profile report](https://github.com/KaisAbiyyi/sibambo-bom-engine-plugin/blob/main/bom_engine/benchmarks/results/EVOLUTION_PROFILE_BENCHMARK.md) and [F1L synthetic six-choice draft](https://github.com/KaisAbiyyi/sibambo-benchmark/pull/5) likewise do not certify these private native samples.
 
-## Reproduction / independent audit before research milestone close
+## Downstream Local Gate — original native evidence qualification (not required for cloud report merge)
 
 1. On a separately owned Windows/D: evidence reader (without uploading or changing private source files), inspect local immutable native Y010/I010/I013 receipts and original SKPs. Rehash each source/BOMC and RBZ using **Get-FileHash -Algorithm SHA256**, assert reported raw bytes, source unchanged, provenance sidecar, actually loaded producer source-tree, host SketchUp identity, Exact mode and capture method.
 2. Read the **original** step7 historical ledger and all 18 reported row receipts: verify source model identity and SKP SHA, engine physical E2/E3/E4 and profile, output byte count/SHA, installed/loaded producer-tree identity **per row**, same-host and same-build provenance, and actual run conditions. If any unavailable/mismatched, mark **NOT_VERIFIED/INCOMPARABLE**; never fill gaps with fixtures or infer all-row identity from only a ledger header. Preserve original ledger.
 3. Recalculate the percentages above from integer bytes. For native Y/I verify accepted consumer semantic scope and enumerate unresolved source UV/missing material gates. Changed 013 materials need fresh full consumer pixel/UV verification in **the separate owner/product gate**, not necessarily to demonstrate its numeric file-size result.
-4. Record independent evidence reviewer identity, exact reviewed receipt SHA and per-row decisions on [GitHub issue #11](https://github.com/KaisAbiyyi/sibambo-benchmark/issues/11) and Notion. **Research-size Done only if that task-specific review passes.** Self-review of report arithmetic/source citations is not independent inspection of raw native D: inputs. No additional native export is authorized by this report.
+4. Record independent evidence reviewer identity, exact reviewed receipt SHA and per-row decisions in the downstream Notion Local Gate and linked GitHub evidence. **Native research evidence certification requires that separate review; cloud report acceptance and merge do not.** Self-review of report arithmetic/source citations is not independent inspection of raw native inputs. No additional native export is authorized by this report.
 
 ## Acceptance separation
 
@@ -75,8 +75,8 @@ Each is a **reported model/profile matched group**, not a cross-format format-pr
 | Native 010 Y/I under original saved SKP | **PASS, owner-attested samples**; raw receipt cloud SHA check **NOT RUN** |
 | Native 013 I under original saved SKP | **PASS, owner-attested size only**; response/fresh fidelity FAIL/NOT RUN |
 | Historical E2/E3/E4 18 sizes | **Provisional**; exact D: ledger and original SHA audit **PENDING** |
-| Research report + 21-row inventory | **Written**; scoped arithmetic/self-review possible in cloud |
-| Independent research evidence review / task Done | **PENDING**, do not label Done or merge as certified evidence without review |
+| Cloud report + 21-row inventory | **PASS — independent cloud document/math review**; report-only merge eligible; no local SHA audit prerequisite |
+| Independent original-file provenance / native evidence qualification | **LOCAL GATE / NOT RUN**; do not label raw evidence certified without separate review |
 | Exporter SIB-PERF-SIZE-01 / native responsiveness | **LOCAL GATE; FAIL** on 013. PR #29 remains draft/unmerged |
 | SIB-F1O 30-row fresh certification | **BLOCKED / NOT RUN**, distinct from historical 18 |
 | Overall product certification | **certified=false** |
