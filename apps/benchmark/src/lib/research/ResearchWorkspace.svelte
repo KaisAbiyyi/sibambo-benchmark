@@ -116,6 +116,7 @@
         modelId,
         provenanceFile,
         receiptFiles,
+        benchmarkRuns: dataset?.runs ?? [],
         producerSourceTreeSha256,
         producerCommitSha,
         packageSha256,
@@ -331,6 +332,7 @@
           <div><span>Original SKP</span><strong>{formatBytes(generatedPackage.manifest.model.sourceBytes)}</strong><code>{generatedPackage.manifest.model.sourceSha256}</code></div>
           <div><span>BOMC Exact</span><strong>{formatBytes(generatedPackage.manifest.artifact.bytes)}</strong><code>{generatedPackage.manifest.artifact.sha256}</code></div>
           <div><span>Size delta</span><strong>{generatedPackage.manifest.comparison.savedBytes >= 0 ? '−' : '+'}{formatBytes(Math.abs(generatedPackage.manifest.comparison.savedBytes))}</strong><span>{generatedPackage.manifest.comparison.reductionPercent.toFixed(4)}% relative to source</span></div>
+          <div><span>Consumer run</span><strong>{generatedPackage.manifest.benchmarkRun.status}</strong><span>{generatedPackage.manifest.benchmarkRun.id ?? 'No matching saved E4 Exact run'}</span></div>
           <div><span>Provenance</span><strong>{generatedPackage.manifest.provenance.status}</strong><span>Metadata: {generatedPackage.manifest.producer.metadataEvidence}</span></div>
           <div><span>Fidelity</span><strong>NOT_RUN</strong><span>certified=false · owner/Windows gate required</span></div>
         </div>

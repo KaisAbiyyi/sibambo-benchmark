@@ -3,6 +3,7 @@ import { unzipSync } from 'fflate';
 import { sha256 } from '@sibambo/provenance';
 import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
 import { buildResearchEvidencePackage } from '../src/lib/research/research-package';
+import type { BenchmarkRun } from '../src/lib/research/types';
 
 async function digest(bytes: Uint8Array) {
   return sha256(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
@@ -26,11 +27,31 @@ describe('Research 01 evidence package', () => {
     const sourceSha256 = await digest(source);
     const artifactSha256 = await digest(artifact);
     const sidecar = provenance('house-fixture', source, artifact, sourceSha256, artifactSha256);
+    const matchingRun = {
+      id: 'exact-run-house',
+      engine: 'e4',
+      modelId: 'house-fixture',
+      profile: 'exact',
+      fileName: 'house-exact.bomc',
+      artifactSha256,
+      createdAt: '2026-11-03T00:00:00.000Z',
+      status: 'ready',
+      provenance: sidecar,
+      consumer: { commitSha: 'b'.repeat(40), sourceTreeSha256: 'c'.repeat(64), dirty: false, version: 'consumer-test' },
+      environment: { userAgent: 'test-agent', platform: 'test-os' },
+      measurements: {},
+      diagnostics: { sceneId: 'scene-house' },
+      renderer: { ready: true, capturedAt: '2026-11-03T00:00:00.000Z', backend: 'webgl2', camera: {}, viewport: {}, appearance: {} },
+      warnings: [],
+      error: null,
+      screenshot: 'data:image/png;base64,c2FtcGxl'
+    } as unknown as BenchmarkRun;
     const result = await buildResearchEvidencePackage({
       sourceFile: new File([source], 'house.skp'),
       bomcFile: new File([artifact], 'house-exact.bomc'),
       modelId: 'house-fixture',
       provenanceFile: new File([JSON.stringify(sidecar)], 'provenance.json'),
+      benchmarkRuns: [matchingRun],
       producerSourceTreeSha256: 'a'.repeat(64),
       producerCommitSha: 'b'.repeat(40),
       packageSha256: 'c'.repeat(64),
@@ -45,6 +66,10 @@ describe('Research 01 evidence package', () => {
     expect(manifest.artifact.sha256).toBe(artifactSha256);
     expect(manifest.comparison.savedBytes).toBe(source.byteLength - artifact.byteLength);
     expect(manifest.provenance.status).toBe('MATCHED');
+    expect(manifest.benchmarkRun.status).toBe('MATCHED');
+    expect(manifest.benchmarkRun.id).toBe('exact-run-house');
+    expect(manifest.benchmarkRun.screenshotIncluded).toBe(true);
+    expect(entries['benchmark/exact-run.json']).toBeDefined();
     expect(manifest.fidelity.overall).toBe('NOT_RUN');
     expect(manifest.fidelity.certified).toBe(false);
     expect(Object.values(manifest.fidelity.checks).every((value) => value === 'NOT_RUN')).toBe(true);
@@ -89,6 +114,7 @@ describe('Research 01 evidence package', () => {
     const entries = unzipSync(result.archive);
     const manifest = JSON.parse(new TextDecoder().decode(entries['manifest.json'])) as Record<string, any>;
     expect(manifest.provenance.status).toBe('NOT_PROVIDED');
+    expect(manifest.benchmarkRun.status).toBe('NOT_LINKED');
     expect(manifest.model.sourceSha256).toBe(await digest(source));
     expect(manifest.artifact.sha256).toBe(await digest(artifact));
   });

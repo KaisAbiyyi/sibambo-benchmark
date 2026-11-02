@@ -18,6 +18,7 @@ The downloaded ZIP contains:
 - fidelity-status.json with geometry, UV, materials, textures, hierarchy and consumer-readback checks explicitly set to NOT_RUN.
 - artifacts/source/ with the selected original SKP bytes.
 - artifacts/bomc-exact/ with the selected BOMC bytes.
+- benchmark/exact-run.json with the matching saved E4 Exact consumer observation and its screenshot when the selected source/output hashes and byte counts match exactly.
 - receipts/ with the provenance sidecar and additional supplied receipts, each inventoried with browser-computed byte count and SHA-256.
 - README.md describing scope and limitations.
 
@@ -53,7 +54,7 @@ The evaluator sees only Sample A and Sample B. A browser cryptographic random bi
 - pairwise preference (A/B/tie/N/A) for each criterion;
 - open-ended observations.
 
-Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as a JSON study bundle or CSV. The JSON bundle includes the exact saved screenshots shown to evaluators and the matching run/source/profile/consumer metadata; the CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
+Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as a JSON study bundle or CSV. The JSON bundle includes the exact saved screenshots shown to evaluators and the matching run/source/profile/consumer metadata; the CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The JSON study bundle includes the exact saved screenshots shown to evaluators and their source/profile/consumer metadata, so the viewed A/B stimuli remain tied to each response. The CSV preserves the randomized mapping. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
 
 ## 3. Research interpretation and exclusions
 

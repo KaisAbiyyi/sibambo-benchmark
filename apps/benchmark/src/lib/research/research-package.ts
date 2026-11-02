@@ -1,11 +1,13 @@
 import { strToU8, zipSync } from 'fflate';
 import { BomcContainer, isBomcBuffer } from '@sibambo/e4-import/container';
 import { sha256 } from '@sibambo/provenance';
+import type { BenchmarkRun } from './types';
 
 export const MAX_RESEARCH_PACKAGE_ARTIFACT_BYTES = 128 * 1024 * 1024;
 export const MAX_RESEARCH_PACKAGE_TOTAL_BYTES = 256 * 1024 * 1024;
 export const MAX_RESEARCH_PACKAGE_RECEIPTS = 20;
 export const MAX_RESEARCH_PACKAGE_RECEIPT_BYTES = 4 * 1024 * 1024;
+const MAX_BENCHMARK_RUN_SNAPSHOT_BYTES = 16 * 1024 * 1024;
 
 const HASH_64 = /^[a-f0-9]{64}$/i;
 const HASH_40 = /^[a-f0-9]{40}$/i;
@@ -33,6 +35,7 @@ export type ResearchPackageInput = {
   capturedAt?: string;
   provenanceFile?: File | null;
   receiptFiles?: readonly File[];
+  benchmarkRuns?: readonly BenchmarkRun[];
 };
 
 export type ResearchPackageManifest = {
@@ -42,6 +45,7 @@ export type ResearchPackageManifest = {
   model: { id: string; sourceFileName: string; sourceBytes: number; sourceSha256: string };
   artifact: { fileName: string; bytes: number; sha256: string; engine: 'e4'; format: 'bomc-1.2'; profile: 'exact' };
   comparison: { savedBytes: number; reductionPercent: number; smallerThanSource: boolean };
+  benchmarkRun: { status: 'MATCHED' | 'NOT_LINKED'; id: string | null; createdAt: string | null; consumerCommitSha: string | null; consumerSourceTreeSha256: string | null; consumerVersion: string | null; screenshotIncluded: boolean };
   producer: {
     sourceTreeSha256: string | null;
     commitSha: string | null;
@@ -176,14 +180,35 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
 
   const sourceSha256 = await sha256(sourceBytes.buffer.slice(sourceBytes.byteOffset, sourceBytes.byteOffset + sourceBytes.byteLength) as ArrayBuffer);
   const artifactSha256 = await sha256(artifactBytes.buffer.slice(artifactBytes.byteOffset, artifactBytes.byteOffset + artifactBytes.byteLength) as ArrayBuffer);
+  const matchingRun = [...(input.benchmarkRuns ?? [])]
+    .filter((run) =>
+      run.engine === 'e4' &&
+      run.profile.toLowerCase() === 'exact' &&
+      run.modelId === modelId &&
+      run.status === 'ready' &&
+      run.renderer?.ready === true &&
+      run.artifactSha256.toLowerCase() === artifactSha256 &&
+      run.provenance?.engine === 'e4' &&
+      run.provenance.artifact.format === 'bomc-1.2' &&
+      run.provenance.artifact.profile.toLowerCase() === 'exact' &&
+      run.provenance.artifact.bytes === artifactBytes.byteLength &&
+      run.provenance.artifact.sha256.toLowerCase() === artifactSha256 &&
+      run.provenance.model.id === modelId &&
+      run.provenance.model.sourceBytes === sourceBytes.byteLength &&
+      run.provenance.model.sourceSha256?.toLowerCase() === sourceSha256
+    )
+    .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))[0] ?? null;
+
   let provenance: ProvenanceRecord | null = null;
   let provenanceStatus: ResearchPackageManifest['provenance']['status'] = 'NOT_PROVIDED';
+  let provenanceSource: unknown = matchingRun?.provenance;
   if (input.provenanceFile) {
     if (input.provenanceFile.size > MAX_RESEARCH_PACKAGE_RECEIPT_BYTES) throw new Error('Provenance JSON exceeds the 4 MiB receipt limit.');
-    let parsed: unknown;
-    try { parsed = JSON.parse(await input.provenanceFile.text()); }
+    try { provenanceSource = JSON.parse(await input.provenanceFile.text()); }
     catch (cause) { throw new Error('Provenance file is not valid JSON.', { cause }); }
-    const result = parseProvenance(parsed, modelId, sourceBytes.byteLength, sourceSha256, artifactBytes.byteLength, artifactSha256);
+  }
+  if (provenanceSource) {
+    const result = parseProvenance(provenanceSource, modelId, sourceBytes.byteLength, sourceSha256, artifactBytes.byteLength, artifactSha256);
     provenance = result.record;
     provenanceStatus = result.sourceBindingComplete ? 'MATCHED' : 'PARTIAL_SOURCE_BINDING';
   }
@@ -224,6 +249,44 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
     [sourcePath]: sourceBytes,
     [artifactPath]: artifactBytes
   };
+  let benchmarkScreenshotIncluded = false;
+  if (matchingRun) {
+    const snapshot: Record<string, unknown> = {
+      schema: 'sibambo-benchmark-exact-run-snapshot-v1',
+      id: matchingRun.id,
+      engine: matchingRun.engine,
+      profile: matchingRun.profile,
+      modelId: matchingRun.modelId,
+      fileName: matchingRun.fileName,
+      artifactSha256: matchingRun.artifactSha256,
+      createdAt: matchingRun.createdAt,
+      status: matchingRun.status,
+      provenance: matchingRun.provenance,
+      consumer: matchingRun.consumer,
+      environment: matchingRun.environment,
+      sceneId: matchingRun.diagnostics.sceneId,
+      renderer: matchingRun.renderer ? {
+        capturedAt: matchingRun.renderer.capturedAt,
+        ready: matchingRun.renderer.ready,
+        backend: matchingRun.renderer.backend,
+        camera: matchingRun.renderer.camera,
+        viewport: matchingRun.renderer.viewport,
+        appearance: matchingRun.renderer.appearance
+      } : null,
+      screenshot: matchingRun.screenshot ?? null
+    };
+    let serialized = JSON.stringify(snapshot, null, 2);
+    benchmarkScreenshotIncluded = Boolean(matchingRun.screenshot);
+    if (new TextEncoder().encode(serialized).byteLength > MAX_BENCHMARK_RUN_SNAPSHOT_BYTES && benchmarkScreenshotIncluded) {
+      snapshot.screenshot = null;
+      snapshot.screenshotOmittedReason = 'Saved screenshot exceeded the 16 MiB run-snapshot limit.';
+      benchmarkScreenshotIncluded = false;
+      serialized = JSON.stringify(snapshot, null, 2);
+    }
+    const snapshotBytes = strToU8(serialized);
+    if (snapshotBytes.byteLength > MAX_BENCHMARK_RUN_SNAPSHOT_BYTES) throw new Error('Matched Benchmark run metadata exceeds the 16 MiB snapshot limit.');
+    zipFiles['benchmark/exact-run.json'] = snapshotBytes;
+  }
 
   if (input.provenanceFile) {
     const bytes = new Uint8Array(await input.provenanceFile.arrayBuffer());
@@ -270,6 +333,7 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
     model: { id: modelId, sourceFileName: input.sourceFile.name, sourceBytes: sourceBytes.byteLength, sourceSha256 },
     artifact: { fileName: input.bomcFile.name, bytes: artifactBytes.byteLength, sha256: artifactSha256, engine: 'e4', format: 'bomc-1.2', profile: 'exact' },
     comparison: { savedBytes, reductionPercent: Number(reductionPercent.toFixed(6)), smallerThanSource: savedBytes > 0 },
+    benchmarkRun: matchingRun ? { status: 'MATCHED', id: matchingRun.id, createdAt: matchingRun.createdAt, consumerCommitSha: matchingRun.consumer.commitSha, consumerSourceTreeSha256: matchingRun.consumer.sourceTreeSha256, consumerVersion: matchingRun.consumer.version, screenshotIncluded: benchmarkScreenshotIncluded } : { status: 'NOT_LINKED', id: null, createdAt: null, consumerCommitSha: null, consumerSourceTreeSha256: null, consumerVersion: null, screenshotIncluded: false },
     producer: {
       sourceTreeSha256: producerSourceTreeSha256,
       commitSha: producerCommitSha,
@@ -280,7 +344,7 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
       capturedAt,
       metadataEvidence: producerMetadataEvidence
     },
-    provenance: { status: provenanceStatus, fileName: input.provenanceFile ? safeFilename(input.provenanceFile.name, 'provenance.json') : null },
+    provenance: { status: provenanceStatus, fileName: input.provenanceFile ? safeFilename(input.provenanceFile.name, 'provenance.json') : (matchingRun ? 'benchmark/exact-run.json#provenance' : null) },
     receipts,
     fidelity: {
       overall: 'NOT_RUN',
@@ -298,10 +362,11 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
       'Export time and exporter responsiveness are outside the current Research 01 acceptance scope.'
     ]
   };
+  if (!matchingRun) manifest.limitations.push('No saved ready E4 Exact consumer run matched the selected source and BOMC SHA-256 values; consumer run linkage is NOT_LINKED.');
 
   const measurements = [
-    ['researchTaskId', 'modelId', 'sourceBytes', 'sourceSha256', 'engine', 'format', 'profile', 'artifactBytes', 'artifactSha256', 'savedBytes', 'reductionPercent', 'smallerThanSource', 'producerSourceTreeSha256', 'producerCommitSha', 'packageSha256', 'loadedRuntimeIdentity', 'hostEnvironment', 'capturedAt', 'provenanceStatus'],
-    ['SIB-R1-PAPER-READY-01', modelId, sourceBytes.byteLength, sourceSha256, 'e4', 'bomc-1.2', 'exact', artifactBytes.byteLength, artifactSha256, savedBytes, reductionPercent.toFixed(6), savedBytes > 0, producerSourceTreeSha256, producerCommitSha, packageSha256, loadedRuntimeIdentity, hostEnvironment, capturedAt, provenanceStatus]
+    ['researchTaskId', 'modelId', 'sourceBytes', 'sourceSha256', 'engine', 'format', 'profile', 'artifactBytes', 'artifactSha256', 'savedBytes', 'reductionPercent', 'smallerThanSource', 'benchmarkRunId', 'benchmarkRunStatus', 'consumerCommitSha', 'consumerSourceTreeSha256', 'consumerVersion', 'producerSourceTreeSha256', 'producerCommitSha', 'packageSha256', 'loadedRuntimeIdentity', 'hostEnvironment', 'capturedAt', 'provenanceStatus'],
+    ['SIB-R1-PAPER-READY-01', modelId, sourceBytes.byteLength, sourceSha256, 'e4', 'bomc-1.2', 'exact', artifactBytes.byteLength, artifactSha256, savedBytes, reductionPercent.toFixed(6), savedBytes > 0, matchingRun?.id, matchingRun ? 'MATCHED' : 'NOT_LINKED', matchingRun?.consumer.commitSha, matchingRun?.consumer.sourceTreeSha256, matchingRun?.consumer.version, producerSourceTreeSha256, producerCommitSha, packageSha256, loadedRuntimeIdentity, hostEnvironment, capturedAt, provenanceStatus]
   ].map((row) => row.map(csvCell).join(',')).join('\r\n');
 
   const fidelityStatus = {
@@ -335,6 +400,8 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
   zipFiles['measurements.csv'] = strToU8(measurements);
   zipFiles['fidelity-status.json'] = strToU8(JSON.stringify(fidelityStatus, null, 2));
   zipFiles['README.md'] = strToU8(readme);
+  const uncompressedBytes = Object.values(zipFiles).reduce((sum, value) => sum + value.byteLength, 0);
+  if (uncompressedBytes > MAX_RESEARCH_PACKAGE_TOTAL_BYTES) throw new Error('The completed research ZIP would exceed the 256 MiB package limit.');
   const archive = zipSync(zipFiles, { level: 0 });
   const timestamp = now.toISOString().replace(/[:.]/g, '-');
   const safeModel = safeFilename(modelId, 'model').replace(/\.skp$/i, '');
