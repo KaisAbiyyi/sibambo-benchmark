@@ -187,6 +187,7 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
       run.modelId === modelId &&
       run.status === 'ready' &&
       run.renderer?.ready === true &&
+      typeof run.artifactSha256 === 'string' &&
       run.artifactSha256.toLowerCase() === artifactSha256 &&
       run.provenance?.engine === 'e4' &&
       run.provenance.artifact.format === 'bomc-1.2' &&

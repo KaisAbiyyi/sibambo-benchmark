@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { BenchmarkRun } from '../src/lib/research/types';
 import {
-  ARCHITECT_CRITERIA, ARCHITECT_EVALUATION_STORAGE_KEY, architectPairEligibility, createBlindAssignment, exportArchitectEvaluationBundleJson,
+  ARCHITECT_CONSENT_VERSION, ARCHITECT_CRITERIA, ARCHITECT_EVALUATION_STORAGE_KEY, architectPairEligibility, createBlindAssignment, exportArchitectEvaluationBundleJson,
   createEmptyArchitectRatings, exportArchitectEvaluationsCsv, findArchitectPairs, saveArchitectEvaluation,
   type ArchitectEvaluation, type ArchitectEvaluationStorage
 } from '../src/lib/research/architect-evaluation';
@@ -37,7 +37,7 @@ function run(id: string, profile: string, overrides: Partial<BenchmarkRun> = {})
 function evaluation(overrides: Partial<ArchitectEvaluation> = {}): ArchitectEvaluation {
   const ratings = createEmptyArchitectRatings();
   return {
-    schemaVersion: 1, id: 'evaluation-1', protocolVersion: 'SIB-R1-ARCHITECT-AB-v1',
+    schemaVersion: 1, consentVersion: ARCHITECT_CONSENT_VERSION, id: 'evaluation-1', protocolVersion: 'SIB-R1-ARCHITECT-AB-v1',
     exactRunId: 'exact-1', visualRunId: 'visual-1', modelId: 'house', sourceSha256: 'b'.repeat(64), sceneId: 'scene-1',
     evaluatorPseudonym: 'architect-01', sessionId: 'session-01', professionalRole: 'architect', experienceBand: '6-10',
     consentGranted: true, consentAt: '2026-11-03T00:00:00.000Z', createdAt: '2026-11-03T00:01:00.000Z',
@@ -105,6 +105,19 @@ describe('controlled architect Exact-vs-Visual evaluation', () => {
     expect(bundle.sampleMapping[0].sampleA).toBe('exact-1');
     expect(bundle.sampleMapping[0].sampleB).toBe('visual-1');
     expect(bundle.missingRunIds).toHaveLength(0);
+  });
+
+  test('refuses to export a study bundle when a viewed screenshot is missing', () => {
+    expect(() => exportArchitectEvaluationBundleJson([evaluation()], [run('exact-1', 'exact')])).toThrow(/actual viewed stimulus/);
+  });
+
+  test('rejects email-like evaluator identifiers', () => {
+    const values = new Map<string, string>();
+    const storage: ArchitectEvaluationStorage = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); }
+    };
+    expect(() => saveArchitectEvaluation(evaluation({ evaluatorPseudonym: 'person@example.com' }), storage)).toThrow(/non-identifying pseudonym/);
   });
 
   test('requires consent and matched viewing conditions before accepting a response', () => {

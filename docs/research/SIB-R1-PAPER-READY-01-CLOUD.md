@@ -48,13 +48,13 @@ The capture route now writes the active scene ID into saved observation diagnost
 The evaluator sees only Sample A and Sample B. A browser cryptographic random bit assigns Exact to A or B; the reverse mapping is stored with the response. The response records:
 - pseudonymous evaluator ID and session ID (no real name or email field);
 - professional role and experience band;
-- explicit consent and timestamp;
+- explicit consent and timestamp under the versioned SIB-R1-CONSENT-v1 wording;
 - confirmation that display settings and ambient lighting were held constant;
 - 1–5 / N/A ratings for geometry completeness, material/texture appearance, detail preservation, overall visual quality and professional suitability;
 - pairwise preference (A/B/tie/N/A) for each criterion;
 - open-ended observations.
 
-Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as a JSON study bundle or CSV. The JSON bundle includes the exact saved screenshots shown to evaluators and the matching run/source/profile/consumer metadata; the CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The JSON study bundle includes the exact saved screenshots shown to evaluators and their source/profile/consumer metadata, so the viewed A/B stimuli remain tied to each response. The CSV preserves the randomized mapping. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
+Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as a JSON study bundle or CSV. The JSON bundle includes the exact saved screenshots shown to evaluators and the matching run/source/profile/consumer metadata; the CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The JSON study bundle includes the exact saved screenshots shown to evaluators and their source/profile/consumer metadata, and export fails closed if any referenced screenshot is missing, so the viewed A/B stimuli remain tied to each response. The CSV preserves the randomized mapping. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
 
 ## 3. Research interpretation and exclusions
 

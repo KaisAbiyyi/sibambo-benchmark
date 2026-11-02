@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import type { ResearchDataset } from './types';
   import {
-    ARCHITECT_CRITERIA, createBlindAssignment, createEmptyArchitectRatings, exportArchitectEvaluationBundleJson, exportArchitectEvaluationsCsv,
+    ARCHITECT_CONSENT_VERSION, ARCHITECT_CRITERIA, createBlindAssignment, createEmptyArchitectRatings, exportArchitectEvaluationBundleJson, exportArchitectEvaluationsCsv,
     findArchitectPairs, saveArchitectEvaluation,
     type ArchitectCriterion, type ArchitectEvaluation, type ArchitectPair, type ArchitectPreference,
     type ArchitectRatings, type ArchitectSide, type ExperienceBand, type ProfessionalRole
@@ -209,6 +209,7 @@
       schemaVersion: 1,
       id: crypto.randomUUID(),
       protocolVersion: 'SIB-R1-ARCHITECT-AB-v1',
+      consentVersion: ARCHITECT_CONSENT_VERSION,
       exactRunId: activePair.exactRun.id,
       visualRunId: activePair.visualRun.id,
       modelId: activePair.exactRun.modelId,
@@ -390,10 +391,10 @@
 
         <div class="field-grid">
           <label>Evaluator pseudonym (no real name)
-            <input bind:value={evaluatorPseudonym} maxlength="80" required autocomplete="off" />
+            <input bind:value={evaluatorPseudonym} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]{2,80}" required autocomplete="off" placeholder="architect-01" />
           </label>
           <label>Session ID
-            <input bind:value={sessionId} maxlength="80" required autocomplete="off" />
+            <input bind:value={sessionId} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]{2,80}" required autocomplete="off" placeholder="session-01" />
           </label>
           <label>Professional role
             <select bind:value={professionalRole}>
@@ -417,7 +418,7 @@
         <div class="condition-checks">
           <label><input type="checkbox" bind:checked={sameDisplayConditions} /> Both samples were viewed on the same display with unchanged display settings.</label>
           <label><input type="checkbox" bind:checked={sameAmbientLighting} /> Both samples were viewed under the same ambient-lighting conditions.</label>
-          <label><input type="checkbox" bind:checked={consent} /> I consent to the collection and research use of these pseudonymous responses. No real name or email is collected.</label>
+          <label><input type="checkbox" bind:checked={consent} /> I consent to the collection and research use of these pseudonymous responses (SIB-R1-CONSENT-v1). Do not enter a real name or email.</label>
         </div>
 
         <div class="rating-table-wrap">

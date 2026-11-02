@@ -23,8 +23,11 @@ export type BlindAssignment = {
   assignedAt: string;
 };
 
+export const ARCHITECT_CONSENT_VERSION = 'SIB-R1-CONSENT-v1' as const;
+
 export type ArchitectEvaluation = {
   schemaVersion: 1;
+  consentVersion: typeof ARCHITECT_CONSENT_VERSION;
   id: string;
   protocolVersion: 'SIB-R1-ARCHITECT-AB-v1';
   exactRunId: string;
@@ -79,6 +82,21 @@ export function architectPairEligibility(exactRun: BenchmarkRun, visualRun: Benc
   if (exactRun.status !== 'ready' || visualRun.status !== 'ready' || !exactRun.renderer?.ready || !visualRun.renderer?.ready) {
     reasons.push('Both observations must be saved with ready renderer evidence.');
   }
+  const exactProvenance = exactRun.provenance;
+  const visualProvenance = visualRun.provenance;
+  const artifactIdentityMatches = (run: BenchmarkRun, profile: 'exact' | 'visual') =>
+    run.provenance?.engine === 'e4' &&
+    run.provenance.artifact.format === 'bomc-1.2' &&
+    run.provenance.artifact.profile.toLowerCase() === profile &&
+    typeof run.artifactSha256 === 'string' &&
+    run.provenance.artifact.sha256.toLowerCase() === run.artifactSha256.toLowerCase() &&
+    Number.isSafeInteger(run.provenance.artifact.bytes) &&
+    run.provenance.artifact.bytes > 0 &&
+    run.provenance.model.id === run.modelId;
+  if (!artifactIdentityMatches(exactRun, 'exact') || !artifactIdentityMatches(visualRun, 'visual')) {
+    reasons.push('Saved BOMC artifact hashes, profile provenance or model identity do not match the run records.');
+  }
+  if (exactRun.consumer.dirty || visualRun.consumer.dirty) reasons.push('A consumer build is dirty and cannot qualify for a controlled pair.');
   if (!exactRun.screenshot || !visualRun.screenshot) reasons.push('Both observations need a saved screenshot for blinded A/B presentation.');
   if (!exactRun.modelId || exactRun.modelId !== visualRun.modelId) reasons.push('Model IDs do not match.');
   const exactHash = sourceHash(exactRun);
@@ -104,7 +122,7 @@ export function architectPairEligibility(exactRun: BenchmarkRun, visualRun: Benc
   }
   const exactDisplay = displayState(exactRun);
   const visualDisplay = displayState(visualRun);
-  if (!exactDisplay || !visualDisplay || !exactDisplay.faceStyle || !visualDisplay.faceStyle || !equalJson(exactDisplay, visualDisplay)) {
+  if (!exactDisplay || !visualDisplay || !exactDisplay.viewMode || !visualDisplay.viewMode || !exactDisplay.faceStyle || !visualDisplay.faceStyle || !exactDisplay.effects || !visualDisplay.effects || !equalJson(exactDisplay, visualDisplay)) {
     reasons.push('Renderer display settings or lighting/effect controls are missing or differ.');
   }
   if (exactRun.renderer?.backend !== visualRun.renderer?.backend) reasons.push('Renderer backends differ.');
@@ -171,7 +189,7 @@ function validateRatings(value: unknown, label: string) {
 
 export function validateArchitectEvaluation(value: unknown): asserts value is ArchitectEvaluation {
   const evaluation = record(value, 'Architect evaluation');
-  if (evaluation.schemaVersion !== 1 || evaluation.protocolVersion !== 'SIB-R1-ARCHITECT-AB-v1') throw new Error('Architect evaluation schema or protocol version is invalid.');
+  if (evaluation.schemaVersion !== 1 || evaluation.protocolVersion !== 'SIB-R1-ARCHITECT-AB-v1' || evaluation.consentVersion !== ARCHITECT_CONSENT_VERSION) throw new Error('Architect evaluation schema, protocol or consent version is invalid.');
   requiredText(evaluation.id, 'Evaluation ID', 100);
   requiredText(evaluation.exactRunId, 'Exact run ID', 100);
   requiredText(evaluation.visualRunId, 'Visual run ID', 100);
@@ -181,6 +199,9 @@ export function validateArchitectEvaluation(value: unknown): asserts value is Ar
   requiredText(evaluation.sceneId, 'Scene ID', 160);
   requiredText(evaluation.evaluatorPseudonym, 'Evaluator pseudonym', 80);
   requiredText(evaluation.sessionId, 'Session ID', 80);
+  if (!/^[A-Za-z0-9._-]{2,80}$/.test(evaluation.evaluatorPseudonym) || !/^[A-Za-z0-9._-]{2,80}$/.test(evaluation.sessionId)) {
+    throw new Error('Use a non-identifying pseudonym and session token with letters, numbers, dot, underscore or hyphen only; do not enter a real name or email.');
+  }
   if (!roleValues.has(evaluation.professionalRole as ProfessionalRole)) throw new Error('Professional role is invalid.');
   if (!experienceValues.has(evaluation.experienceBand as ExperienceBand)) throw new Error('Experience band is invalid.');
   if (evaluation.consentGranted !== true) throw new Error('Explicit evaluator consent is required.');
@@ -278,7 +299,8 @@ export function exportArchitectEvaluationBundleJson(evaluations: readonly Archit
       screenshot: run.screenshot ?? null
     }];
   });
-  const missingRunIds = requiredRunIds.filter((id) => !runById.has(id));
+  const missingRunIds = requiredRunIds.filter((id) => !runById.has(id) || !runById.get(id)?.screenshot);
+  if (missingRunIds.length) throw new Error('Study bundle cannot preserve the actual viewed stimulus for run(s): ' + missingRunIds.join(', ') + '. Restore the saved Benchmark runs and screenshots before exporting.');
   const sampleMapping = evaluations.map((item) => ({
     evaluationId: item.id,
     sampleA: item.randomization.exactSide === 'A' ? item.exactRunId : item.visualRunId,
@@ -304,13 +326,13 @@ export function exportArchitectEvaluationsCsv(evaluations: readonly ArchitectEva
   for (const evaluation of evaluations) validateArchitectEvaluation(evaluation);
   const headers = [
     'evaluationId', 'protocolVersion', 'exactRunId', 'visualRunId', 'modelId', 'sourceSha256', 'sceneId',
-    'evaluatorPseudonym', 'sessionId', 'professionalRole', 'experienceBand', 'consentGranted', 'consentAt',
+    'evaluatorPseudonym', 'sessionId', 'professionalRole', 'experienceBand', 'consentGranted', 'consentVersion', 'consentAt',
     'assignmentId', 'exactSide', 'visualSide', 'assignedAt', 'sameDisplayConditions', 'sameAmbientLighting',
     ...ARCHITECT_CRITERIA.flatMap(({ id }) => ['A_' + id, 'B_' + id, 'preference_' + id]), 'comments', 'createdAt'
   ];
   const rows = evaluations.map((item) => [
     item.id, item.protocolVersion, item.exactRunId, item.visualRunId, item.modelId, item.sourceSha256, item.sceneId,
-    item.evaluatorPseudonym, item.sessionId, item.professionalRole, item.experienceBand, item.consentGranted, item.consentAt,
+    item.evaluatorPseudonym, item.sessionId, item.professionalRole, item.experienceBand, item.consentGranted, item.consentVersion, item.consentAt,
     item.randomization.assignmentId, item.randomization.exactSide, item.randomization.visualSide, item.randomization.assignedAt,
     item.conditions.sameDisplayConditions, item.conditions.sameAmbientLighting,
     ...ARCHITECT_CRITERIA.flatMap(({ id }) => [item.ratingsA[id], item.ratingsB[id], item.preferences[id]]),
