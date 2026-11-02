@@ -8,6 +8,7 @@
     type ArchitectRatings, type ArchitectSide, type ExperienceBand, type ProfessionalRole
   } from './architect-evaluation';
   import { buildResearchEvidencePackage, type ResearchPackageResult } from './research-package';
+  import { loadArchitectEvaluations as loadArchitectEvaluationsFn } from './architect-evaluation';
 
   let { dataset }: { dataset: ResearchDataset | null } = $props();
 
@@ -48,16 +49,11 @@
 
   onMount(() => {
     try {
-      const { loadArchitectEvaluations } = requireArchitectStorage();
-      evaluations = loadArchitectEvaluations();
+      evaluations = loadArchitectEvaluationsFn();
     } catch (cause) {
       evaluationError = cause instanceof Error ? cause.message : 'Saved architect evaluations could not be loaded.';
     }
   });
-
-  function requireArchitectStorage() {
-    return { loadArchitectEvaluations: loadArchitectEvaluationsFn };
-  }
 
   function emptyPreferences() {
     return Object.fromEntries(ARCHITECT_CRITERIA.map(({ id }) => [id, 'NA'])) as Record<ArchitectCriterion, ArchitectPreference>;
@@ -461,10 +457,6 @@
     <p class="muted">Responses are stored in this browser only. Export them before clearing site data or changing browser profile. The CSV retains the randomized mapping so results can be decoded during analysis.</p>
   </section>
 </section>
-
-<script lang="ts">
-  import { loadArchitectEvaluations as loadArchitectEvaluationsFn } from './architect-evaluation';
-</script>
 
 <style>
   .research-workspace { display: grid; gap: 22px; }
