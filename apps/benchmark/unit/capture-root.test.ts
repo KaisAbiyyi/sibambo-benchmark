@@ -11,7 +11,8 @@ describe('standalone Benchmark capture roots', () => {
 		expect(resolveCaptureRoot(repo, data, 'skps/alternate-captures')).toBe(resolve(repo, 'skps/alternate-captures'));
 	});
 
-	test('preserves absolute capture-root overrides', () => {
+	test('preserves absolute capture-root overrides across host platforms', () => {
 		expect(resolveCaptureRoot(repo, data, 'E:/research/captures')).toBe(resolve('E:/research/captures'));
+		expect(resolveCaptureRoot(repo, data, 'E:\\research\\captures')).toBe(resolve('E:\\research\\captures'));
 	});
 });
