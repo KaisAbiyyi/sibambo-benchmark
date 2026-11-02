@@ -330,7 +330,8 @@
 	}
 	function saveObservation() {
 		if (!run || run.status !== 'ready' || !run.renderer?.ready || !viewport) return;
-		const observation = createRunObservation(run, viewport.captureWithObservation());
+		const captureSource = { ...run, diagnostics: { ...run.diagnostics, sceneId } };
+		const observation = createRunObservation(captureSource, viewport.captureWithObservation());
 		// Keep the new capture before touching browser storage so export survives quota errors.
 		run = observation; saved = false;
 		try { saveRun(observation); saved = true; error = ''; notice = `Saved observation ${observation.id}.`; }
