@@ -1,5 +1,5 @@
 import { strToU8, zipSync } from 'fflate';
-import { isBomcBuffer } from '@sibambo/e4-import/container';
+import { BomcContainer, isBomcBuffer } from '@sibambo/e4-import/container';
 import { sha256 } from '@sibambo/provenance';
 
 export const MAX_RESEARCH_PACKAGE_ARTIFACT_BYTES = 128 * 1024 * 1024;
@@ -167,10 +167,12 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
     throw new Error('The selected SKP and BOMC artifacts exceed the 256 MiB package limit.');
   }
   if (!isBomcBuffer(artifactBytes) || artifactBytes.byteLength < 32) throw new Error('Selected output is not a BOMC container.');
-  const header = new DataView(artifactBytes.buffer, artifactBytes.byteOffset, artifactBytes.byteLength);
-  if (header.getUint16(8, true) !== 1 || header.getUint16(10, true) !== 2) {
+  const artifactBuffer = artifactBytes.buffer.slice(artifactBytes.byteOffset, artifactBytes.byteOffset + artifactBytes.byteLength) as ArrayBuffer;
+  const container = new BomcContainer(artifactBuffer);
+  if (container.header.major !== 1 || container.header.minor !== 2) {
     throw new Error('Research size evidence accepts BOMC 1.2 only.');
   }
+  if (container.header.sectionCount < 1) throw new Error('BOMC container has no sections.');
 
   const sourceSha256 = await sha256(sourceBytes.buffer.slice(sourceBytes.byteOffset, sourceBytes.byteOffset + sourceBytes.byteLength) as ArrayBuffer);
   const artifactSha256 = await sha256(artifactBytes.buffer.slice(artifactBytes.byteOffset, artifactBytes.byteOffset + artifactBytes.byteLength) as ArrayBuffer);
@@ -188,8 +190,8 @@ export async function buildResearchEvidencePackage(input: ResearchPackageInput, 
 
   const sidecarSourceTree = provenance?.producer.sourceTreeSha256;
   const sidecarCommit = provenance?.producer.commitSha;
-  const producerSourceTreeSha256 = validateOptionalHash(input.producerSourceTreeSha256 ?? sidecarSourceTree, 'Producer source-tree SHA-256', 64);
-  const producerCommitSha = validateOptionalHash(input.producerCommitSha ?? sidecarCommit, 'Producer commit SHA', 40);
+  const producerSourceTreeSha256 = validateOptionalHash(input.producerSourceTreeSha256?.trim() || sidecarSourceTree, 'Producer source-tree SHA-256', 64);
+  const producerCommitSha = validateOptionalHash(input.producerCommitSha?.trim() || sidecarCommit, 'Producer commit SHA', 40);
   const packageSha256 = validateOptionalHash(input.packageSha256, 'Installed package/RBZ SHA-256', 64);
   if (sidecarSourceTree && producerSourceTreeSha256 && sidecarSourceTree.toLowerCase() !== producerSourceTreeSha256) {
     throw new Error('Entered producer source-tree SHA-256 conflicts with the provenance sidecar.');

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
 
 test('opens the Research 01 paper-readiness workspace', async ({ page }) => {
   await page.goto('/');
@@ -19,10 +20,7 @@ test('builds and downloads a browser-local source-to-BOMC package', async ({ pag
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('synthetic source bytes')
   });
-  const bomc = Buffer.alloc(32);
-  Buffer.from([0x42, 0x4f, 0x4d, 0x43, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bomc);
-  bomc.writeUInt16LE(1, 8);
-  bomc.writeUInt16LE(2, 10);
+  const bomc = Buffer.from(makeTinyBomc12());
   await page.getByLabel('BOMC 1.2 Exact output (.bomc)').setInputFiles({
     name: 'house-exact.bomc',
     mimeType: 'application/octet-stream',
