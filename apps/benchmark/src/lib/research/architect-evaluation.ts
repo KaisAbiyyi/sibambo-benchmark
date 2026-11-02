@@ -199,7 +199,8 @@ export function validateArchitectEvaluation(value: unknown): asserts value is Ar
   requiredText(evaluation.sceneId, 'Scene ID', 160);
   requiredText(evaluation.evaluatorPseudonym, 'Evaluator pseudonym', 80);
   requiredText(evaluation.sessionId, 'Session ID', 80);
-  if (!/^[A-Za-z0-9._-]{2,80}$/.test(evaluation.evaluatorPseudonym) || !/^[A-Za-z0-9._-]{2,80}$/.test(evaluation.sessionId)) {
+  const pseudonymousToken = (token: unknown): token is string => typeof token === 'string' && /^[A-Za-z0-9._-]{2,80}$/.test(token);
+  if (!pseudonymousToken(evaluation.evaluatorPseudonym) || !pseudonymousToken(evaluation.sessionId)) {
     throw new Error('Use a non-identifying pseudonym and session token with letters, numbers, dot, underscore or hyphen only; do not enter a real name or email.');
   }
   if (!roleValues.has(evaluation.professionalRole as ProfessionalRole)) throw new Error('Professional role is invalid.');

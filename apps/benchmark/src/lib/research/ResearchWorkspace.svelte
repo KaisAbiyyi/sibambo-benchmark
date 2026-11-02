@@ -391,10 +391,10 @@
 
         <div class="field-grid">
           <label>Evaluator pseudonym (no real name)
-            <input bind:value={evaluatorPseudonym} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]{2,80}" required autocomplete="off" placeholder="architect-01" />
+            <input bind:value={evaluatorPseudonym} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]+" required autocomplete="off" placeholder="architect-01" />
           </label>
           <label>Session ID
-            <input bind:value={sessionId} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]{2,80}" required autocomplete="off" placeholder="session-01" />
+            <input bind:value={sessionId} maxlength="80" minlength="2" pattern="[A-Za-z0-9._-]+" required autocomplete="off" placeholder="session-01" />
           </label>
           <label>Professional role
             <select bind:value={professionalRole}>
