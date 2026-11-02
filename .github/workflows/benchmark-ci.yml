@@ -39,9 +39,13 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check SvelteKit and TypeScript
         run: bun run check
+      - name: Run unit tests
+        run: bun test ./apps/benchmark/unit
       - name: Install Chromium for browser tests
+        working-directory: apps/benchmark
         run: bun x playwright install --with-deps chromium
-      - name: Run unit and browser tests
-        run: bun run test
+      - name: Run browser tests
+        working-directory: apps/benchmark
+        run: bun x playwright test
       - name: Build production app
         run: bun run build
