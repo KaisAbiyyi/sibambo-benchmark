@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import type { ResearchDataset } from './types';
   import {
-    ARCHITECT_CRITERIA, createBlindAssignment, createEmptyArchitectRatings, exportArchitectEvaluationsCsv,
-    exportArchitectEvaluationsJson, findArchitectPairs, saveArchitectEvaluation,
+    ARCHITECT_CRITERIA, createBlindAssignment, createEmptyArchitectRatings, exportArchitectEvaluationBundleJson, exportArchitectEvaluationsCsv,
+    findArchitectPairs, saveArchitectEvaluation,
     type ArchitectCriterion, type ArchitectEvaluation, type ArchitectPair, type ArchitectPreference,
     type ArchitectRatings, type ArchitectSide, type ExperienceBand, type ProfessionalRole
   } from './architect-evaluation';
@@ -239,7 +239,7 @@
 
   function exportEvaluationJson() {
     try {
-      download('sibambo-architect-evaluations.json', exportArchitectEvaluationsJson(evaluations), 'application/json');
+      download('sibambo-architect-study-bundle.json', exportArchitectEvaluationBundleJson(evaluations, dataset?.runs ?? []), 'application/json');
       evaluationError = '';
     } catch (cause) {
       evaluationError = cause instanceof Error ? cause.message : 'Evaluation JSON export failed.';
@@ -450,11 +450,11 @@
     <div class="saved-responses">
       <div><strong>Saved architect responses</strong><span>{evaluations.length} locally stored</span></div>
       <div class="package-actions">
-        <button type="button" class="secondary" onclick={exportEvaluationJson} disabled={!evaluations.length}>Export JSON</button>
+        <button type="button" class="secondary" onclick={exportEvaluationJson} disabled={!evaluations.length}>Export study bundle (JSON)</button>
         <button type="button" class="secondary" onclick={exportEvaluationCsv} disabled={!evaluations.length}>Export CSV</button>
       </div>
     </div>
-    <p class="muted">Responses are stored in this browser only. Export them before clearing site data or changing browser profile. The CSV retains the randomized mapping so results can be decoded during analysis.</p>
+    <p class="muted">Responses are stored in this browser only. The JSON study bundle includes the exact saved screenshots shown to evaluators and the corresponding run/source/profile metadata; the CSV retains the randomized mapping for analysis. Export before clearing site data or changing browser profiles.</p>
   </section>
 </section>
 

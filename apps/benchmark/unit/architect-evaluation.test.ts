@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { BenchmarkRun } from '../src/lib/research/types';
 import {
-  ARCHITECT_CRITERIA, ARCHITECT_EVALUATION_STORAGE_KEY, architectPairEligibility, createBlindAssignment,
+  ARCHITECT_CRITERIA, ARCHITECT_EVALUATION_STORAGE_KEY, architectPairEligibility, createBlindAssignment, exportArchitectEvaluationBundleJson,
   createEmptyArchitectRatings, exportArchitectEvaluationsCsv, findArchitectPairs, saveArchitectEvaluation,
   type ArchitectEvaluation, type ArchitectEvaluationStorage
 } from '../src/lib/research/architect-evaluation';
@@ -93,6 +93,18 @@ describe('controlled architect Exact-vs-Visual evaluation', () => {
     const csv = exportArchitectEvaluationsCsv(saved);
     expect(csv).toContain('"exactSide"');
     expect(csv).toContain('"A"');
+  });
+
+  test('exports the actual blinded screenshots and the profile-to-sample mapping with responses', () => {
+    const exact = run('exact-1', 'exact');
+    const visual = run('visual-1', 'visual');
+    const bundle = JSON.parse(exportArchitectEvaluationBundleJson([evaluation()], [exact, visual])) as Record<string, any>;
+    expect(bundle.stimuli).toHaveLength(2);
+    expect(bundle.stimuli.find((item: any) => item.id === 'exact-1').screenshot).toBe(exact.screenshot);
+    expect(bundle.stimuli.find((item: any) => item.id === 'visual-1').screenshot).toBe(visual.screenshot);
+    expect(bundle.sampleMapping[0].sampleA).toBe('exact-1');
+    expect(bundle.sampleMapping[0].sampleB).toBe('visual-1');
+    expect(bundle.missingRunIds).toHaveLength(0);
   });
 
   test('requires consent and matched viewing conditions before accepting a response', () => {

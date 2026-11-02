@@ -53,7 +53,7 @@ The evaluator sees only Sample A and Sample B. A browser cryptographic random bi
 - pairwise preference (A/B/tie/N/A) for each criterion;
 - open-ended observations.
 
-Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as JSON or CSV. The CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
+Responses are stored in browser localStorage under sibambo-architect-evaluations-v1 and can be exported as a JSON study bundle or CSV. The JSON bundle includes the exact saved screenshots shown to evaluators and the matching run/source/profile/consumer metadata; the CSV preserves the randomized mapping for later analysis. Export responses before clearing site data or changing browser profiles. The instrument does not verify physical monitor calibration or ambient-light measurements; those conditions are evaluator-attested.
 
 ## 3. Research interpretation and exclusions
 

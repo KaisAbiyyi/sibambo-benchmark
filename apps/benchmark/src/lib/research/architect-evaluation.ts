@@ -247,6 +247,59 @@ function csvCell(value: unknown) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 
+export function exportArchitectEvaluationBundleJson(evaluations: readonly ArchitectEvaluation[], runs: readonly BenchmarkRun[]) {
+  for (const evaluation of evaluations) validateArchitectEvaluation(evaluation);
+  const requiredRunIds = [...new Set(evaluations.flatMap((item) => [item.exactRunId, item.visualRunId]))];
+  const runById = new Map(runs.map((run) => [run.id, run]));
+  const stimuli = requiredRunIds.flatMap((id) => {
+    const run = runById.get(id);
+    if (!run) return [];
+    return [{
+      id: run.id,
+      engine: run.engine,
+      profile: run.profile,
+      modelId: run.modelId,
+      fileName: run.fileName,
+      artifactSha256: run.artifactSha256,
+      createdAt: run.createdAt,
+      status: run.status,
+      provenance: run.provenance,
+      consumer: run.consumer,
+      environment: run.environment,
+      sceneId: run.diagnostics.sceneId,
+      renderer: run.renderer ? {
+        capturedAt: run.renderer.capturedAt,
+        ready: run.renderer.ready,
+        backend: run.renderer.backend,
+        camera: run.renderer.camera,
+        viewport: run.renderer.viewport,
+        appearance: run.renderer.appearance
+      } : null,
+      screenshot: run.screenshot ?? null
+    }];
+  });
+  const missingRunIds = requiredRunIds.filter((id) => !runById.has(id));
+  const sampleMapping = evaluations.map((item) => ({
+    evaluationId: item.id,
+    sampleA: item.randomization.exactSide === 'A' ? item.exactRunId : item.visualRunId,
+    sampleB: item.randomization.visualSide === 'B' ? item.visualRunId : item.exactRunId,
+    exactSide: item.randomization.exactSide,
+    visualSide: item.randomization.visualSide
+  }));
+  const bundle = JSON.stringify({
+    schema: 'sibambo-architect-study-bundle-v1',
+    exportedAt: new Date().toISOString(),
+    protocolVersion: 'SIB-R1-ARCHITECT-AB-v1',
+    evaluations,
+    sampleMapping,
+    stimuli,
+    missingRunIds,
+    note: 'Stimulus snapshots preserve the exact saved screenshots shown to evaluators plus their source/profile/consumer metadata. Binary SKP/BOMC files are not embedded in this response bundle; preserve the separate Research Evidence ZIP for binary size evidence.'
+  }, null, 2);
+  if (byteLength(bundle) > 128 * 1024 * 1024) throw new Error('Architect study bundle exceeds the 128 MiB export limit. Export fewer sessions or archive the dataset separately.');
+  return bundle;
+}
+
 export function exportArchitectEvaluationsCsv(evaluations: readonly ArchitectEvaluation[]) {
   for (const evaluation of evaluations) validateArchitectEvaluation(evaluation);
   const headers = [
