@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Vector3 } from 'three';
 	import type { SceneProfile } from '@sibambo/contracts';
 	import type { PreparedSceneViewport } from '@sibambo/viewport';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
@@ -143,7 +142,10 @@
 		if (!viewport || !camera?.position || !camera.target) return;
 		const { position, target } = camera;
 		if (![position.x, position.y, position.z, target.x, target.y, target.z].every(Number.isFinite)) return;
-		viewport.setCameraPose({ position: new Vector3(position.x, position.y, position.z), target: new Vector3(target.x, target.y, target.z) });
+		const pose = viewport.getCameraPose();
+		pose.position.set(position.x, position.y, position.z);
+		pose.target.set(target.x, target.y, target.z);
+		viewport.setCameraPose(pose);
 	}
 
 	async function save(event: SubmitEvent) {
