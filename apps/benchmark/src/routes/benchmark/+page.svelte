@@ -5,6 +5,7 @@
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
 	import { exportDatasetJson, exportRunsCsv, importDataset, loadDataset, MAX_RESEARCH_DATASET_JSON_BYTES, saveRun } from '$lib/research/dataset';
 	import { benchmarkFormats, finishBenchmark, loadBenchmark, observeBenchmark, relatedSource, simpleEvidence, type BenchmarkEngine } from '$lib/research/simple-benchmark';
+	import { producerProfileForRun } from '$lib/research/producer-profile';
 	import type { BenchmarkRun, ResearchDataset } from '$lib/research/types';
 
 	let engine = $state<BenchmarkEngine>('e4');
@@ -18,6 +19,7 @@
 	let experience = $state('');
 	let consent = $state('');
 	let includeImage = $state(false);
+	let evidenceRevision = $state(0);
 	let busy = $state(false);
 	let saving = $state(false);
 	let saved = $state(false);
@@ -40,9 +42,9 @@
 	let opened = $state('');
 	let selected = $derived(dataset?.runs.find((item) => item.id === opened) ?? null);
 	let history = $derived([...(dataset?.runs ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
-	let profiles = $derived([...new Set(history.filter((item) => !filterEngine || item.engine === filterEngine).map((item) => item.profile))].sort());
+	let profiles = $derived([...new Set(history.filter((item) => !filterEngine || item.engine === filterEngine).map(producerProfileForRun))].sort());
 	let visible = $derived(history.filter((item) => (!filterEngine || item.engine === filterEngine) &&
-		(!filterProfile || item.profile === filterProfile) && (item.modelId + ' ' + item.fileName).toLowerCase().includes(query.trim().toLowerCase())));
+		(!filterProfile || producerProfileForRun(item) === filterProfile) && (item.modelId + ' ' + item.fileName).toLowerCase().includes(query.trim().toLowerCase())));
 	let source = $derived(selected ? relatedSource(selected) : null);
 	let related = $derived(selected && source && selected.engine === 'e4' && ['exact', 'visual'].includes(selected.profile)
 		? history.filter((item) => item.id !== selected?.id && item.engine === 'e4' && item.profile === (selected?.profile === 'exact' ? 'visual' : 'exact') && relatedSource(item) === source)
@@ -88,8 +90,26 @@
 		engine = (event.currentTarget as HTMLSelectElement).value as BenchmarkEngine;
 		profile = benchmarkFormats[engine].profiles[0];
 		artifact = null;
-		sidecar = null;
+		clearModelEvidence();
 		resetViewport();
+	}
+
+	function changeArtifact(event: Event) {
+		if (artifact) clearModelEvidence();
+		artifact = fileFrom(event);
+		resetViewport();
+	}
+
+	function clearModelEvidence() {
+		sidecar = null;
+		original = null;
+		performanceFile = null;
+		notes = '';
+		role = '';
+		experience = '';
+		consent = '';
+		includeImage = false;
+		evidenceRevision += 1;
 	}
 
 	async function load() {
@@ -184,6 +204,7 @@
 		try {
 			const filtered = { ...dataset, runs: visible, evaluations: dataset.evaluations.filter((evaluation) => visible.some((item) => item.id === evaluation.runId)) };
 			const data = format === 'json' ? exportDatasetJson(filtered) : exportRunsCsv(filtered, [
+				['artifactFormat', (item) => item.diagnostics.artifactFormat ?? item.provenance?.artifact.format],
 				['activeSceneId', (item) => item.diagnostics.activeSceneId],
 				['camera', (item) => item.renderer?.camera ? JSON.stringify(item.renderer.camera) : null],
 				['sourceBinding', (item) => simpleEvidence(item)?.sourceBinding],
@@ -239,20 +260,23 @@
 								<option value="e2">E2</option><option value="e3">E3</option><option value="e4">E4</option>
 							</select>
 						</label>
-						<label>Format / profile
+						<label>Fidelity profile
 							<select bind:value={profile} onchange={resetViewport}>
 								{#each benchmarkFormats[engine].profiles as option}
-									<option value={option}>{benchmarkFormats[engine].label} · {option}</option>
+									<option value={option}>{option === 'auto' ? 'Auto-detect' : option}</option>
 								{/each}
 							</select>
 						</label>
 					</div>
+					<p>Artifact format: {benchmarkFormats[engine].label}</p>
 					{#key engine}
-						<label>Model artifact<input type="file" accept={benchmarkFormats[engine].accept} onchange={(event) => { artifact = fileFrom(event); resetViewport(); }} /></label>
-						<label>Provenance sidecar (optional)<input type="file" accept=".json,application/json" onchange={(event) => { sidecar = fileFrom(event); resetViewport(); }} /></label>
+						<label>Model artifact<input type="file" accept={benchmarkFormats[engine].accept} onchange={changeArtifact} /></label>
 					{/key}
-					<label>Original SKP (optional)<input type="file" accept=".skp" onchange={(event) => original = fileFrom(event)} /></label>
-					<label>performance.json (optional)<input type="file" accept=".json,application/json" onchange={(event) => performanceFile = fileFrom(event)} /></label>
+					{#key evidenceRevision}
+						<label>Provenance sidecar (optional)<input type="file" accept=".json,application/json" onchange={(event) => { sidecar = fileFrom(event); resetViewport(); }} /></label>
+						<label>Original SKP (optional)<input type="file" accept=".skp" onchange={(event) => original = fileFrom(event)} /></label>
+						<label>performance.json (optional)<input type="file" accept=".json,application/json" onchange={(event) => performanceFile = fileFrom(event)} /></label>
+					{/key}
 					<button type="button" disabled={!artifact} onclick={load}>Load model</button>
 				</fieldset>
 				<div class="preview">
@@ -266,7 +290,7 @@
 						<button type="button" onclick={applySavedCamera}>Apply saved camera position and target</button>
 					{/if}
 					{#if run}
-						<p>{run.modelId} · {run.evidenceLevel === 'provenance-matched' ? 'Provenance matched' : 'File-only'}</p>
+						<p>{run.modelId} · Fidelity profile {producerProfileForRun(run)} · {run.evidenceLevel === 'provenance-matched' ? 'Provenance matched' : 'File-only'}</p>
 						<p>{show(run.measurements.fileBytes)} bytes · First frame {show(run.measurements.firstFrameFromLoadMs)} ms · Ready {show(run.measurements.readyFromLoadMs)} ms</p>
 						{#each run.warnings as warning}<p class="warning">{warning}</p>{/each}
 					{/if}
@@ -314,7 +338,7 @@
 				<ul class="history">
 					{#each visible as item (item.id)}
 						<li><button type="button" aria-pressed={opened === item.id} onclick={() => opened = item.id}>
-							{item.modelId} · {item.engine.toUpperCase()} · {item.profile} · {new Date(item.createdAt).toLocaleString()}
+							{item.modelId} · {item.engine.toUpperCase()} · {producerProfileForRun(item)} · {new Date(item.createdAt).toLocaleString()}
 						</button></li>
 					{/each}
 				</ul>
@@ -322,7 +346,7 @@
 			{#if selected}
 				{@const evidence = simpleEvidence(selected)}
 				<article aria-label="Saved benchmark">
-					<h3>{selected.modelId} · {selected.profile}</h3>
+					<h3>{selected.modelId} · {producerProfileForRun(selected)}</h3>
 					<p class="notes">{evidence?.review.notes || 'No visual notes recorded.'}</p>
 					<p>Artifact {show(selected.measurements.fileBytes)} bytes · Original {show(selected.measurements.sourceBytes)} bytes · Reduction {show(selected.measurements.sizeReductionPercent)}{typeof selected.measurements.sizeReductionPercent === 'number' ? '%' : ''}</p>
 					<p>Producer wall clock {show(selected.measurements.producerWallClockMs)} ms · Ready {show(selected.measurements.readyFromLoadMs)} ms</p>

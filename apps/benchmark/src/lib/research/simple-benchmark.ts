@@ -4,12 +4,13 @@ import { admitE4File } from './e4-admission';
 import { loadE4InWorker } from './e4-worker-client';
 import { admitHistoricalFile } from './historical-admission';
 import { loadHistoricalInWorker } from './historical-worker-client';
+import { isKnownProducerProfile, producerProfiles } from './producer-profile';
 import type { BenchmarkRun, RendererEvidence } from './types';
 
 export const benchmarkFormats = {
-	e2: { label: 'Canonical JSON v3 / gzip', accept: '.json,.gz', profiles: ['canonical'] },
-	e3: { label: 'CleanPKG ZIP', accept: '.cleanpkg,.zip', profiles: ['cleanpkg'] },
-	e4: { label: 'BOMC 1.2', accept: '.bomc', profiles: ['exact', 'research', 'visual'] }
+	e2: { format: 'canonical-v3', label: 'Canonical JSON v3 / gzip', accept: '.json,.gz', profiles: ['auto', ...producerProfiles], loaderProfile: 'canonical' },
+	e3: { format: 'cleanpkg', label: 'CleanPKG ZIP', accept: '.cleanpkg,.zip', profiles: ['auto', ...producerProfiles], loaderProfile: 'cleanpkg' },
+	e4: { format: 'bomc-1.2', label: 'BOMC 1.2', accept: '.bomc', profiles: producerProfiles }
 } as const;
 export type BenchmarkEngine = keyof typeof benchmarkFormats;
 
@@ -48,7 +49,7 @@ export async function loadBenchmark(
 	const workerStart = performance.now();
 	const model = await (engine === 'e4'
 		? loadE4InWorker(admitted.buffer, file.name, signal, ({ message }) => onProgress(message))
-		: loadHistoricalInWorker(admitted.buffer, engine, engine === 'e2' ? 'canonical' : 'cleanpkg', file.name, signal, ({ message }) => onProgress(message)));
+		: loadHistoricalInWorker(admitted.buffer, engine, benchmarkFormats[engine].loaderProfile, file.name, signal, ({ message }) => onProgress(message)));
 	const workerRoundTripMs = performance.now() - workerStart;
 	signal.throwIfAborted();
 	const e4 = 'bounds' in model ? model : null;
@@ -57,17 +58,29 @@ export async function loadBenchmark(
 			? 'The embedded BOMC profile does not match the selected profile.'
 			: 'This BOMC file has no embedded profile to verify. Use the legacy Capture workspace to inspect it.');
 	}
+	const historical = 'sourceProfile' in model.diagnostics ? model.diagnostics : null;
+	if (historical?.producerProfile === null) throw new Error('Embedded Evolution fidelity metadata is invalid for ' + engine.toUpperCase() + '.');
+	const embeddedProfile = e4?.encodingContract?.profile ?? historical?.producerProfile ??
+		(isKnownProducerProfile(historical?.sourceProfile) ? historical.sourceProfile : 'UNKNOWN');
+	if (engine !== 'e4' && profile !== 'auto' && embeddedProfile !== profile) {
+		throw new Error(embeddedProfile === 'UNKNOWN'
+			? 'This artifact has no embedded fidelity profile. Select Auto-detect to record UNKNOWN.'
+			: 'The embedded Evolution fidelity profile does not match the selected profile.');
+	}
 	const scene = model.preparedRuntimeScene;
 	const typedArrayBytes =
 		scene.meshes.reduce((sum, mesh) => sum + mesh.positions.byteLength + (mesh.normals?.byteLength ?? 0) + (mesh.uvs?.byteLength ?? 0), 0) +
 		scene.groups.reduce((sum, group) => sum + group.indices.byteLength + group.matrices.byteLength + (group.batchPositions?.byteLength ?? 0) + (group.batchNormals?.byteLength ?? 0) + (group.batchUvs?.byteLength ?? 0), 0) +
 		[...(scene.edgeSets ?? []), ...(scene.solidEdgeSets ?? [])].reduce((sum, edge) => sum + edge.positions.byteLength + edge.flags.byteLength + edge.matrices.byteLength, 0);
 	const build = __SIBAMBO_APP_BUILD__;
-	const provenance = admitted.provenance?.artifact.profile === profile ? admitted.provenance : null;
+	// Legacy provenance calls the container a profile. Preserve that binding separately from fidelity.
+	const storageProfile = engine === 'e4' ? profile
+		: isKnownProducerProfile(admitted.provenance?.artifact.profile) ? embeddedProfile : benchmarkFormats[engine].loaderProfile;
+	const provenance = admitted.provenance?.artifact.profile === storageProfile ? admitted.provenance : null;
 	issue ??= admitted.evidenceIssue ?? (admitted.provenance && !provenance ? 'The selected profile does not match provenance.' : null);
 	const id = crypto.randomUUID();
 	const run: BenchmarkRun = {
-		schemaVersion: 1, id, loadAttemptId: id, engine, profile,
+		schemaVersion: 1, id, loadAttemptId: id, engine, profile: storageProfile, producerProfile: embeddedProfile,
 		modelId: provenance?.model.id ?? (e4?.modelName?.trim() || file.name),
 		fileName: file.name, artifactSha256: admitted.artifactSha256, provenance,
 		evidenceLevel: provenance ? 'provenance-matched' : 'file-only',
@@ -95,7 +108,7 @@ export async function loadBenchmark(
 			sceneCount: model.scenes.length, clipPlaneCount: model.clipPlanes?.length ?? 0
 		},
 		diagnostics: {
-			instrumentManifest: build, timingDefinitions, sourceFormat: model.diagnostics,
+			instrumentManifest: build, timingDefinitions, sourceFormat: model.diagnostics, artifactFormat: benchmarkFormats[engine].format,
 			encodingContract: e4?.encodingContract ?? null, fidelity: 'NOT_RUN'
 		},
 		warnings: issue ? ['Provenance sidecar not matched: ' + issue] : []

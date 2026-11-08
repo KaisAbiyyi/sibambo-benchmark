@@ -1,4 +1,5 @@
 import type { EngineFormat, EngineId, ResearchProvenance } from '@sibambo/contracts';
+import type { ProducerProfile } from './producer-profile';
 export type { EngineFormat, EngineId, ResearchProvenance } from '@sibambo/contracts';
 export type RendererEvidence = {
   capturedAt: string;
@@ -24,6 +25,8 @@ export type BenchmarkRun = {
   engine: EngineId;
   modelId: string;
   profile: string;
+  /** Embedded fidelity declaration, separate from legacy loader/provenance labels. */
+  producerProfile?: ProducerProfile;
   fileName: string;
   artifactSha256: string | null;
   /** Explicit evidence label for new portable records; omitted only in legacy datasets. */

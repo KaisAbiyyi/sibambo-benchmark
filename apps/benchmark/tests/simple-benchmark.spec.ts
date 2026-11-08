@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, test, type Page } from '@playwright/test';
 import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
 import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
@@ -9,6 +10,19 @@ import { bytesFor } from '../unit/helpers/research-fixtures';
 const sha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/octet-stream', buffer });
 const notesLabel = 'Visual Notes / Architect Review';
+const profileLabel = 'Fidelity profile';
+
+function profiledHistoricalFixture(engine: 'e2' | 'e3', profile: 'exact' | 'visual', declaredEngine = engine) {
+	const evolution = {
+		contract: 'sibambo-evolution-fidelity-v1', engine: declaredEngine, profile,
+		source_tree_sha256: '1'.repeat(64), historical_baseline_sha: '2'.repeat(40)
+	};
+	const input = bytesFor(engine);
+	if (engine === 'e2') return gzipSync(JSON.stringify({ ...JSON.parse(strFromU8(input)), evolution }));
+	const entries = unzipSync(input);
+	entries['manifest.json'] = strToU8(JSON.stringify({ ...JSON.parse(strFromU8(entries['manifest.json'])), evolution }));
+	return Buffer.from(zipSync(entries));
+}
 
 async function upload(page: Page, name: string, bytes: Buffer) {
 	await page.getByLabel('Model artifact').setInputFiles(file(name, bytes));
@@ -27,8 +41,8 @@ for (const engine of ['e2', 'e3'] as const) {
 		await page.goto('/benchmark');
 		await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption(engine);
 		const profile = engine === 'e2' ? 'canonical' : 'cleanpkg';
-		await expect(page.getByLabel('Format / profile')).toHaveValue(profile);
-		await expect(page.getByLabel('Format / profile').locator('option')).toHaveCount(1);
+		await expect(page.getByLabel(profileLabel)).toHaveValue('auto');
+		await expect(page.getByLabel(profileLabel).locator('option')).toHaveCount(4);
 		const bytes = Buffer.from(bytesFor(engine));
 		await upload(page, engine === 'e2' ? 'canonical.json.gz' : 'clean.cleanpkg', engine === 'e2' ? gzipSync(bytes) : bytes);
 		await expect(page.getByRole('status')).toHaveText('Renderer ready');
@@ -37,10 +51,43 @@ for (const engine of ['e2', 'e3'] as const) {
 		const result = JSON.parse(await download(page, 'JSON'));
 		expect(result.runs).toHaveLength(1);
 		expect(result.runs[0]).toMatchObject({
-			engine, profile, evidenceLevel: 'file-only',
+			engine, profile, producerProfile: 'UNKNOWN', evidenceLevel: 'file-only',
 			measurements: { workerTotalMs: null, producerWallClockMs: null, sizeReductionPercent: null, firstFrameFromLoadMs: expect.any(Number) },
 			diagnostics: { simpleBenchmark: { version: 1, performance: null, review: { notes: 'Historical observation' } } }
 		});
+	});
+
+	test(engine + ' separates Exact and Visual metadata from format in history and exports', async ({ page }) => {
+		await page.goto('/benchmark');
+		await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption(engine);
+		const extension = engine === 'e2' ? '.json.gz' : '.cleanpkg';
+		await page.getByLabel(profileLabel).selectOption('visual');
+		await upload(page, 'declared-exact' + extension, profiledHistoricalFixture(engine, 'exact'));
+		await expect(page.getByRole('alert')).toContainText('does not match the selected profile');
+		await page.getByLabel(profileLabel).selectOption('auto');
+		await page.getByRole('button', { name: 'Load model' }).click();
+		await expect(page.getByRole('status')).toHaveText('Renderer ready');
+		await page.getByRole('button', { name: 'Save Benchmark' }).click();
+		// A filename is not fidelity evidence. This artifact declares Visual internally.
+		await upload(page, 'another-exact-name' + extension, profiledHistoricalFixture(engine, 'visual'));
+		await expect(page.getByRole('status')).toHaveText('Renderer ready');
+		await page.getByRole('button', { name: 'Save Benchmark' }).click();
+		await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+		await page.getByLabel('Filter profile').selectOption('exact');
+		await expect(page.getByRole('button', { name: /declared-exact.* · exact ·/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: /another-exact-name.* · visual ·/ })).toHaveCount(0);
+		await page.getByLabel('Filter profile').selectOption('visual');
+		const data = JSON.parse(await download(page, 'JSON'));
+		expect(data.runs).toHaveLength(1);
+		expect(data.runs[0]).toMatchObject({
+			engine, profile: engine === 'e2' ? 'canonical' : 'cleanpkg', producerProfile: 'visual',
+			diagnostics: { artifactFormat: engine === 'e2' ? 'canonical-v3' : 'cleanpkg' }
+		});
+		const csv = await download(page, 'CSV');
+		expect(csv).toContain('"producerProfile","artifactFormat"');
+		expect(csv).toContain('"visual","' + (engine === 'e2' ? 'canonical-v3' : 'cleanpkg') + '"');
+		await upload(page, 'bad-engine' + extension, profiledHistoricalFixture(engine, 'exact', engine === 'e2' ? 'e3' : 'e2'));
+		await expect(page.getByRole('alert')).toContainText('Embedded Evolution fidelity metadata is invalid');
 	});
 }
 
@@ -109,12 +156,12 @@ test('rejects the wrong format and BOMC profile, and keeps unmatched evidence un
 	const artifact = Buffer.from(makeTinyBomc12());
 	await upload(page, 'wrong.bomc', Buffer.from('{}'));
 	await expect(page.getByRole('alert')).toContainText('BOMC 1.2 only');
-	await page.getByLabel('Format / profile').selectOption('visual');
+	await page.getByLabel(profileLabel).selectOption('visual');
 	await upload(page, 'exact.bomc', artifact);
 	await expect(page.getByRole('alert')).toContainText('embedded BOMC profile');
-	await page.getByLabel('Format / profile').selectOption('exact');
+	await page.getByLabel(profileLabel).selectOption('exact');
 	await page.getByLabel('Provenance sidecar (optional)').setInputFiles(file('bad.json', Buffer.from('{')));
-	await upload(page, 'exact.bomc', artifact);
+	await page.getByRole('button', { name: 'Load model' }).click();
 	await expect(page.getByRole('status')).toHaveText('Renderer ready');
 	await expect(page.getByText(/Provenance sidecar not matched/)).toBeVisible();
 	await page.getByLabel('Original SKP (optional)').setInputFiles(file('source.skp', Buffer.from('not a bound source')));
@@ -156,10 +203,50 @@ test('legacy Capture observations remain available in Benchmark History', async 
 	await expect(page.locator('.notice')).toContainText('Saved E2 observation');
 	await page.goto('/benchmark');
 	await page.getByLabel('Search model').fill('legacy.json');
-	await page.getByRole('button', { name: /· E2 · canonical/ }).click();
+	await page.getByRole('button', { name: /· E2 · UNKNOWN/ }).click();
 	await expect(page.getByRole('article', { name: 'Saved benchmark' })).toContainText('No visual notes recorded.');
 	const data = JSON.parse(await download(page, 'JSON'));
 	expect(data.runs).toHaveLength(1);
 	expect(data.runs[0].screenshot).toMatch(/^data:image\/png;base64,/);
 	expect(data.runs[0].diagnostics.simpleBenchmark).toBeUndefined();
+});
+
+test('a second model and an evolution switch clear attachments and review fields', async ({ page }) => {
+	await page.goto('/benchmark');
+	const bytes = Buffer.from(makeTinyBomc12());
+	const original = page.getByLabel('Original SKP (optional)');
+	const sidecar = page.getByLabel('Provenance sidecar (optional)');
+	const performance = page.getByLabel('performance.json (optional)');
+	await sidecar.setInputFiles(file('first-provenance.json', Buffer.from('{}')));
+	await upload(page, 'first-model.bomc', bytes);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await original.setInputFiles(file('first.skp', Buffer.from('original evidence')));
+	await performance.setInputFiles(file('first-performance.json', Buffer.from('{"receipt":"first"}')));
+	await page.getByLabel(notesLabel).fill('First model notes only');
+	await page.getByText('Optional review details').click();
+	await page.getByLabel('Reviewer role').fill('Architect');
+	await page.getByLabel('Reviewer experience').fill('10 years');
+	await page.getByLabel('Consent recorded').selectOption('yes');
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+
+	const expectCleared = async () => {
+		for (const input of [original, sidecar, performance]) await expect(input).toHaveValue('');
+		for (const name of [notesLabel, 'Reviewer role', 'Reviewer experience', 'Consent recorded']) await expect(page.getByLabel(name)).toHaveValue('');
+	};
+	await upload(page, 'second-model.bomc', bytes);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await expectCleared();
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+	const data = JSON.parse(await download(page, 'JSON'));
+	const second = data.runs.find((run: { fileName: string }) => run.fileName === 'second-model.bomc');
+	expect(second).toMatchObject({ provenance: null, warnings: [], diagnostics: { simpleBenchmark: {
+		original: null, performance: null, review: { notes: '', role: null, experience: null, consentRecorded: null }
+	} } });
+	expect(data.runs.find((run: { fileName: string }) => run.fileName === 'first-model.bomc').diagnostics.simpleBenchmark.review.notes).toBe('First model notes only');
+	await performance.setInputFiles(file('second-performance.json', Buffer.from('{}')));
+	await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption('e3');
+	await expect(page.getByLabel('Model artifact')).toHaveValue('');
+	await expectCleared();
 });

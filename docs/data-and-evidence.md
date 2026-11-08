@@ -30,6 +30,10 @@ The server catalog is a static JSON manifest. The publication copy of [research-
 
 The New benchmark route saves a normal version 1 run. Its versioned simpleBenchmark diagnostic contains review notes, the selected original SKP identity, source-binding status, and performance evidence. The shared dataset and existing run IDs remain compatible. A repeated Save click does not create another observation. Load the model again to intentionally record a distinct run.
 
+E2 and E3 read the fidelity profile from the decoded Evolution metadata. Auto-detect records UNKNOWN when the metadata is absent. A specific selection must match the embedded declaration. JSON and CSV expose producerProfile separately from the legacy profile field, which retains container labels for compatibility with existing provenance and saved runs. History filters use the producer profile. Existing E2 and E3 records with only container labels appear as UNKNOWN.
+
+Replacing an artifact or changing Evolution clears attached evidence files, notes, reviewer details, and the image selection. On first selection, evidence may be staged before the artifact. The existing reader still determines which container versions can be previewed.
+
 The source file must be at most 512 MiB and is used for local hashing. Size reduction is calculated from measured original and artifact byte counts only if the original's SHA-256 and size match the attached provenance or a matching producer receipt. Conflicting bindings leave reduction unavailable. Source and artifact binaries stay out of the dataset.
 
 The performance.json field accepts UTF-8 JSON objects up to 1 MiB and preserves the exact raw text and byte SHA-256. The producer's t8-runtime-capture-v1 and adaptive-preview-runtime-v1 receipts contribute total wall time and observed stage durations only for a successful export whose artifact SHA-256, size, and profile match the loaded BOMC. Unrecognized or mismatched receipts retain their raw text and have unavailable measurements. Producer measurements are reported separately from browser timing. Renderer readiness records an observation and leaves fidelity at NOT_RUN.

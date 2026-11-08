@@ -4,6 +4,7 @@ import type { PreparedRuntimeGeometryGroup, PreparedRuntimeGeometryScene } from 
 import { isCanonicalV3, validateCanonicalV3, canonicalV3ToLegacyBom, type CanonicalV3 } from './engines/canonical-v3';
 import type { BomEntity, BomModelJson, BomVector } from './engines/legacy-document';
 import { CleanPackageLoader } from './engines/cleanpkg/clean-package-loader';
+import { historicalProducerProfile, type ProducerProfile } from './producer-profile';
 
 export type HistoricalEngine = Extract<EngineId, 'e1' | 'e2' | 'e3'>;
 export type HistoricalProfile = 'visual' | 'standard' | 'full' | 'canonical' | 'cleanpkg';
@@ -11,7 +12,7 @@ export type HistoricalImportedModel = {
 	preparedRuntimeScene: PreparedRuntimeGeometryScene;
 	appearance: { materials: Array<{ id: string; index: number; name?: string; baseColorRgba?: [number, number, number, number]; opacity: number; colorSpace: string; textureAsset?: string; textureWidthM?: number; textureHeightM?: number }>; assets: Array<{ path: string; bytes: Uint8Array }> };
 	counts: { faces: number; entities: number | null; instances: number | null; meshes: number };
-	diagnostics: { format: EngineFormat; sourceProfile: string; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown> };
+	diagnostics: { format: EngineFormat; sourceProfile: string; producerProfile?: ProducerProfile | null; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown> };
 	scenes: [];
 	activeSceneId: null;
 	clipPlanes: [];
@@ -40,7 +41,7 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 			appearance: { materials: result.materials, assets: result.assets },
 			counts: { faces: result.faces.length + definitionSurfaceCount, entities: null, instances: result.diagnostics.instanceCount, meshes: result.preparedRuntimeScene.meshes.length },
 			diagnostics: {
-				format: 'cleanpkg', sourceProfile: 'cleanpkg', textureReferences: result.diagnostics.textureCount,
+				format: 'cleanpkg', sourceProfile: 'cleanpkg', producerProfile: historicalProducerProfile(result.manifest, 'e3'), textureReferences: result.diagnostics.textureCount,
 				cleanpkg: { ...result.diagnostics },
 				limitations: ['E3 CleanPKG importer is app-owned and render-only; Rooms analysis is not run.', 'The historical producer capture remains required for fidelity validation.']
 			}, scenes: [], activeSceneId: null, clipPlanes: []
@@ -51,6 +52,7 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 	try { document = JSON.parse(new TextDecoder().decode(bytes)) as unknown; }
 	catch { throw new Error(`${engine.toUpperCase()} requires valid JSON${engine === 'e2' ? ' or bounded gzip JSON' : ''}.`); }
 	let parsed: BomModelJson;
+	let producerProfile: ProducerProfile | null | undefined;
 	let instanceCount: number | null = null;
 	let entityCount: number | null = null;
 	if (engine === 'e1') {
@@ -64,6 +66,7 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 		const errors = validateCanonicalV3(document);
 		if (errors.length) throw new Error(`E2 canonical v3 rejected: ${errors.slice(0, 3).join('; ')}`);
 		instanceCount = (document as CanonicalV3).nodes.filter((node) => node.kind === 'component_instance').length;
+		producerProfile = historicalProducerProfile(document, 'e2');
 		entityCount = (document as CanonicalV3).nodes.length;
 		parsed = canonicalV3ToLegacyBom(document);
 	}
@@ -77,6 +80,7 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 		diagnostics: {
 			format: engine === 'e1' ? 'tiered-json' : 'canonical-v3',
 			sourceProfile: String(parsed.export_level ?? profile),
+			...(producerProfile !== undefined ? { producerProfile } : {}),
 			textureReferences: faces.filter((face) => face.textureName).length,
 			limitations: [
 				...(engine === 'e1' ? ['E1 native entity and component instance counts are unavailable and are exported as N/A.'] : []),
