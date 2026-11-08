@@ -1,8 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setDefaultTimeout } from 'bun:test';
 import { validateManifest, type Manifest } from '../src/manifest';
 import { buildEvidence } from '../src/evidence';
 import { templateManifest, notRunCondition } from '../src/sample';
 import { bomcCondition, clone, fiveWayManifest } from './builders';
+
+// Tests that spawn the real pinned CLI several times need more than Bun's 5 s default (slower on Windows runners).
+// This must run in every file: Bun evaluates a shared module only once, so a call inside builders.ts reaches one file.
+setDefaultTimeout(180_000);
 
 const errors = (manifest: unknown) => { const result = validateManifest(manifest); return result.ok ? [] : result.errors.map((error) => `${error.path}: ${error.message}`); };
 const has = (list: string[], text: RegExp) => list.some((line) => text.test(line));

@@ -1,4 +1,3 @@
-import { setDefaultTimeout } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,9 +6,6 @@ import { sha256Hex } from '../src/hash';
 import { MANIFEST_SCHEMA, type Condition, type Family, type Manifest } from '../src/manifest';
 import { notRunGates } from '../src/sample';
 import { buildFixtureGlb } from './fixtures';
-
-// Tests that spawn the real pinned CLI several times (slower on Windows runners) need more than Bun's 5 s default.
-setDefaultTimeout(180_000);
 
 export type Conversion = { dir: string; standardPath: string; outDir: string; standardBytes: Uint8Array; receipt: ConversionReceipt };
 let cached: Promise<Conversion> | null = null;

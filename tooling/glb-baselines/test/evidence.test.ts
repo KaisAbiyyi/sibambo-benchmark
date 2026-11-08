@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setDefaultTimeout } from 'bun:test';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,10 @@ import { sha256Hex } from '../src/hash';
 import { verifyFiles } from '../src/verify';
 import { templateManifest } from '../src/sample';
 import { clone, fiveWayManifest } from './builders';
+
+// Tests that spawn the real pinned CLI several times need more than Bun's 5 s default (slower on Windows runners).
+// This must run in every file: Bun evaluates a shared module only once, so a call inside builders.ts reaches one file.
+setDefaultTimeout(180_000);
 
 describe('machine-readable evidence', () => {
 	test('a complete family reaches five-way PASS while uncollected gates stay NOT_RUN', async () => {

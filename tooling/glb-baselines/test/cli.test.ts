@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setDefaultTimeout } from 'bun:test';
 import Ajv2020 from 'ajv/dist/2020';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,10 @@ import { parseGlb } from '../src/glb';
 import { buildFixtureGlb } from '../src/synthetic-fixture';
 import { templateManifest } from '../src/sample';
 import { clone, fiveWayManifest } from './builders';
+
+// Tests that spawn the real pinned CLI several times need more than Bun's 5 s default (slower on Windows runners).
+// This must run in every file: Bun evaluates a shared module only once, so a call inside builders.ts reaches one file.
+setDefaultTimeout(180_000);
 
 const cli = join(import.meta.dir, '../src/cli.ts');
 const run = (...args: string[]) => {

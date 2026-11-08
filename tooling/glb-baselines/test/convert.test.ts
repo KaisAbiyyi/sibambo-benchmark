@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, setDefaultTimeout } from 'bun:test';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,10 @@ import { assertPinnedToolchain, convertStandard, DEFAULT_RECIPES, derivativeCond
 import { parseGlb } from '../src/glb';
 import { realConversion } from './builders';
 import { buildFixtureGlb } from './fixtures';
+
+// Tests that spawn the real pinned CLI several times need more than Bun's 5 s default (slower on Windows runners).
+// This must run in every file: Bun evaluates a shared module only once, so a call inside builders.ts reaches one file.
+setDefaultTimeout(180_000);
 
 const step = (receipt: Awaited<ReturnType<typeof realConversion>>['receipt'], name: string) => receipt.steps.find((item) => item.step === name)!;
 
