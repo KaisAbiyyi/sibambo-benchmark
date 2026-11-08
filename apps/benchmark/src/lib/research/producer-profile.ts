@@ -24,7 +24,7 @@ export function historicalProducerProfile(document: unknown, engine: 'e2' | 'e3'
 /** Old historical observations used container labels as profile values. */
 export function producerProfileForRun(run: BenchmarkRun): string {
 	return run.producerProfile ?? (run.engine === 'e2' || run.engine === 'e3'
-		? isKnownProducerProfile(run.profile) ? run.profile : 'UNKNOWN'
+		? 'UNKNOWN'
 		: run.profile);
 }
 

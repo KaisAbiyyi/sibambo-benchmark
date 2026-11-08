@@ -60,8 +60,7 @@ export async function loadBenchmark(
 	}
 	const historical = 'sourceProfile' in model.diagnostics ? model.diagnostics : null;
 	if (historical?.producerProfile === null) throw new Error('Embedded Evolution fidelity metadata is invalid for ' + engine.toUpperCase() + '.');
-	const embeddedProfile = e4?.encodingContract?.profile ?? historical?.producerProfile ??
-		(isKnownProducerProfile(historical?.sourceProfile) ? historical.sourceProfile : 'UNKNOWN');
+	const embeddedProfile = e4?.encodingContract?.profile ?? historical?.producerProfile ?? 'UNKNOWN';
 	if (engine !== 'e4' && profile !== 'auto' && embeddedProfile !== profile) {
 		throw new Error(embeddedProfile === 'UNKNOWN'
 			? 'This artifact has no embedded fidelity profile. Select Auto-detect to record UNKNOWN.'

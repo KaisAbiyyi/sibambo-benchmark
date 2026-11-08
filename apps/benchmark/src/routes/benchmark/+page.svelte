@@ -20,6 +20,7 @@
 	let consent = $state('');
 	let includeImage = $state(false);
 	let evidenceRevision = $state(0);
+	let clientReady = $state(false);
 	let busy = $state(false);
 	let saving = $state(false);
 	let saved = $state(false);
@@ -60,6 +61,7 @@
 
 	onMount(() => {
 		refreshHistory();
+		clientReady = true;
 		window.addEventListener('storage', refreshHistory);
 		return () => {
 			disposed = true;
@@ -252,7 +254,7 @@
 		<p>Load a model, review its appearance, then save the observation in this browser.</p>
 		<form onsubmit={save}>
 			<div class="work">
-				<fieldset disabled={busy || saving}>
+				<fieldset disabled={!clientReady || busy || saving}>
 					<legend>Model and evidence</legend>
 					<div class="fields">
 						<label>Evolution
@@ -296,7 +298,7 @@
 					{/if}
 				</div>
 			</div>
-			<fieldset disabled={saving || saved}>
+			<fieldset disabled={!clientReady || saving || saved}>
 				<legend>Visual review</legend>
 				<label>Visual Notes / Architect Review<textarea rows="4" maxlength="12000" bind:value={notes}></textarea></label>
 				<details>
@@ -331,7 +333,7 @@
 			<div class="fields">
 				<button type="button" disabled={!visible.length} onclick={() => download('json')}>Export JSON</button>
 				<button type="button" disabled={!visible.length} onclick={() => download('csv')}>Export CSV</button>
-				<label>Import dataset JSON<input type="file" accept=".json,application/json" onchange={importHistory} /></label>
+				<label>Import dataset JSON<input type="file" accept=".json,application/json" disabled={!clientReady} onchange={importHistory} /></label>
 			</div>
 			{#if historyError}<p role="alert">{historyError}</p>{/if}
 			{#if visible.length}

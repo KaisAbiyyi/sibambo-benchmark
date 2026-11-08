@@ -36,6 +36,18 @@ async function download(page: Page, format: 'JSON' | 'CSV') {
 	return readFile((await result.path())!, 'utf8');
 }
 
+test('server-rendered model controls wait for the client', async ({ browser }) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	try {
+		const page = await context.newPage();
+		await page.goto('/benchmark');
+		await expect(page.getByRole('combobox', { name: 'Evolution', exact: true })).toBeDisabled();
+		await expect(page.getByLabel('Model artifact')).toBeDisabled();
+	} finally {
+		await context.close();
+	}
+});
+
 for (const engine of ['e2', 'e3'] as const) {
 	test(engine + ' uses its own loader and saves file-only history', async ({ page }) => {
 		await page.goto('/benchmark');
