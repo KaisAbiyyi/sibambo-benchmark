@@ -1,0 +1,25 @@
+{
+  "name": "@sibambo/glb-baselines",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SIB-R1-FULL-BENCH-01 five-way GLB/BOMC baseline preparation tooling (isolated; not part of the root workspace).",
+  "scripts": {
+    "test": "bun test ./test",
+    "validate": "bun src/cli.ts validate",
+    "convert": "bun src/cli.ts convert"
+  },
+  "dependencies": {
+    "@gltf-transform/cli": "4.5.1",
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "ajv": "8.20.0",
+    "draco3dgltf": "1.5.7",
+    "meshoptimizer": "1.2.0"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "typescript": "6.0.3"
+  }
+}

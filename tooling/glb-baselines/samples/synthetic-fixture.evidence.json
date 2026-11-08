@@ -1,0 +1,314 @@
+{
+  "schema": "sibambo-glb-baselines-evidence-v1",
+  "manifestSha256": "c4d54eecfcf14e4243ec3e10de2e3e786b05e681c2003dc81a5f5b5a703a500c",
+  "corpusId": "synthetic-fixture-toolchain-demo",
+  "provisional": true,
+  "summary": {
+    "families": 1,
+    "qualifiedFiveWay": 0,
+    "conditionStatus": {
+      "PASS": 3,
+      "FAIL": 0,
+      "NOT_RUN": 2
+    },
+    "gateStatus": {
+      "size": {
+        "PASS": 3,
+        "FAIL": 0,
+        "NOT_RUN": 2
+      },
+      "decodedGeometry": {
+        "PASS": 0,
+        "FAIL": 2,
+        "NOT_RUN": 3
+      },
+      "loading": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "rendering": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "analyticalPreservation": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "architectReview": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      }
+    }
+  },
+  "families": [
+    {
+      "familyId": "synthetic-fixture",
+      "modelLabel": "Public synthetic wavy surface (no SketchUp content)",
+      "permission": "public-synthetic",
+      "source": "NOT_RUN",
+      "scene": "NOT_RUN",
+      "fiveWay": {
+        "status": "NOT_RUN",
+        "reason": "Public synthetic fixture: validates the toolchain only and cannot qualify as a five-way corpus row.",
+        "passConditions": 3,
+        "missing": [
+          "bomc-exact",
+          "bomc-visual"
+        ]
+      }
+    }
+  ],
+  "rows": [
+    {
+      "familyId": "synthetic-fixture",
+      "condition": "glb-standard",
+      "format": "glb",
+      "profile": "standard",
+      "status": "PASS",
+      "reason": null,
+      "fileName": "synthetic-standard.glb",
+      "bytes": 8764,
+      "sha256": "56b6086732ade084f13dbf338b080e78ab89300ad6e8f57087bf6f97d71058de",
+      "ratioToStandard": 1,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "PASS",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": null,
+        "decodedGeometry": "Reference file for the derivatives.",
+        "loading": "Not measured: owner/Windows experiment.",
+        "rendering": "Not measured: owner/Windows experiment.",
+        "analyticalPreservation": "Not measured: owner/Windows experiment.",
+        "architectReview": "Not measured: owner/Windows experiment."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "synthetic-fixture",
+      "condition": "glb-meshopt",
+      "format": "glb",
+      "profile": "standard",
+      "status": "PASS",
+      "reason": null,
+      "fileName": "derived/synthetic-standard.meshopt.glb",
+      "bytes": 5060,
+      "sha256": "8ea306bc0878e456078fc4919b259996d821031f9cfed924cdf75d513d94a89b",
+      "ratioToStandard": 0.5773619351894113,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": [
+        "EXT_meshopt_compression",
+        "KHR_mesh_quantization"
+      ],
+      "effectiveOperations": [
+        "reorder(target=size): vertex and index order change",
+        "quantize(KHR_mesh_quantization): lossy; node transforms are rewritten to compensate",
+        "EXT_meshopt_compression(method=FILTER, level=high): lossy normal filter, otherwise lossless encoding of the quantized data"
+      ],
+      "gates": {
+        "size": "PASS",
+        "decodedGeometry": "FAIL",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": null,
+        "decodedGeometry": "Measured: decoded geometry is not identical to the Standard GLB (quantization). This is not an Exact-fidelity result.",
+        "loading": "Not measured: owner/Windows experiment.",
+        "rendering": "Not measured: owner/Windows experiment.",
+        "analyticalPreservation": "Not measured: owner/Windows experiment.",
+        "architectReview": "Not measured: owner/Windows experiment."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "synthetic-fixture",
+      "condition": "glb-draco",
+      "format": "glb",
+      "profile": "standard",
+      "status": "PASS",
+      "reason": null,
+      "fileName": "derived/synthetic-standard.draco.glb",
+      "bytes": 2896,
+      "sha256": "252e2bf5ee53081eb3cbd0192860afb905fdecc223ef34fee764c1f782de0cfa",
+      "ratioToStandard": 0.33044272021907806,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": [
+        "KHR_draco_mesh_compression"
+      ],
+      "effectiveOperations": [
+        "KHR_draco_mesh_compression(method=edgebreaker): triangle and vertex order may change",
+        "draco-encoder-quantization(position=14,normal=10,texcoord=12,color=8,generic=12): lossy"
+      ],
+      "gates": {
+        "size": "PASS",
+        "decodedGeometry": "FAIL",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": null,
+        "decodedGeometry": "Measured: decoded geometry is not identical to the Standard GLB (quantization). This is not an Exact-fidelity result.",
+        "loading": "Not measured: owner/Windows experiment.",
+        "rendering": "Not measured: owner/Windows experiment.",
+        "analyticalPreservation": "Not measured: owner/Windows experiment.",
+        "architectReview": "Not measured: owner/Windows experiment."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "synthetic-fixture",
+      "condition": "bomc-exact",
+      "format": "bomc-1.2",
+      "profile": "exact",
+      "status": "NOT_RUN",
+      "reason": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "decodedGeometry": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "loading": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "rendering": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "analyticalPreservation": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "architectReview": "Synthetic fixture has no SKP, so there is no BOMC artifact."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "synthetic-fixture",
+      "condition": "bomc-visual",
+      "format": "bomc-1.2",
+      "profile": "visual",
+      "status": "NOT_RUN",
+      "reason": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "decodedGeometry": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "loading": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "rendering": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "analyticalPreservation": "Synthetic fixture has no SKP, so there is no BOMC artifact.",
+        "architectReview": "Synthetic fixture has no SKP, so there is no BOMC artifact."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    }
+  ]
+}
