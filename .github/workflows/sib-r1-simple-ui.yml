@@ -40,6 +40,7 @@ jobs:
         working-directory: apps/benchmark
       - run: bun test packages/provenance/src/index.test.ts
       - run: bun test tooling/research/acceptance-matrix.test.ts
+      - run: bun test packages/e4-import
       - run: bunx playwright install chromium
       - run: bunx playwright test tests/simple-benchmark.spec.ts
         working-directory: apps/benchmark
