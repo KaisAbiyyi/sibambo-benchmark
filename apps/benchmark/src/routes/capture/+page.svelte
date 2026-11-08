@@ -7,6 +7,7 @@
 	import { createRunObservation } from '$lib/research/observations';
 	import { responsiveToolbar } from '$lib/research/responsive-toolbar';
 	import BenchmarkHeader from '$lib/research/BenchmarkHeader.svelte';
+	import { loadedModelTabTitle as resolveLoadedModelTabTitle } from '$lib/model-tab-title';
 	import { readBoundedJsonText } from '@sibambo/provenance';
 	import type { BenchmarkRun, RendererEvidence, ResearchProvenance } from '$lib/research/types';
 	import { legacyViewModeFromDisplayState, type FaceStyle, type PreparedSceneViewport, type ViewEffects, type ViewMode, type ViewportPick } from '@sibambo/viewport';
@@ -16,7 +17,7 @@
 	type RegisteredCaptureOption = { id: string; label: string; provenance: ResearchProvenance; url: string };
 	type LoadedCaptureState = {
 		result: AdaptedBomcResult | null; run: BenchmarkRun | null; provenance: ResearchProvenance | null;
-		artifactSha256: string; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; picked: ViewportPick | null; sceneId: string;
+		artifactSha256: string; modelTabTitle: string; viewport: PreparedSceneViewport | null; ready: boolean; saved: boolean; picked: ViewportPick | null; sceneId: string;
 	};
 	let sourceFile = $state<File | null>(null);
 	let sidecarFile = $state<File | null>(null);
@@ -30,6 +31,7 @@
 	let run = $state.raw<BenchmarkRun | null>(null);
 	let provenance = $state.raw<ResearchProvenance | null>(null);
 	let artifactSha256 = $state('');
+	let modelTabTitle = $state('Benchmark E4 capture');
 	let viewport = $state.raw<PreparedSceneViewport | null>(null);
 	let busy = $state(false);
 	let loadStatus = $state('Choose one BOMC 1.2 file to begin.');
@@ -88,14 +90,15 @@
 	function clearLoadedState() {
 		viewport?.dispose(); viewport = null;
 		result = null; run = null; provenance = null; artifactSha256 = ''; sceneId = '';
+		modelTabTitle = 'Benchmark E4 capture';
 		ready = false; saved = false; picked = null;
 	}
 	function snapshotLoadedState(): LoadedCaptureState {
-		return { result, run, provenance, artifactSha256, viewport, ready, saved, picked, sceneId };
+		return { result, run, provenance, artifactSha256, modelTabTitle, viewport, ready, saved, picked, sceneId };
 	}
 	function restoreLoadedState(snapshot: LoadedCaptureState) {
 		if (viewport && viewport !== snapshot.viewport) viewport.dispose();
-		result = snapshot.result; run = snapshot.run; provenance = snapshot.provenance; artifactSha256 = snapshot.artifactSha256; sceneId = snapshot.sceneId;
+		result = snapshot.result; run = snapshot.run; provenance = snapshot.provenance; artifactSha256 = snapshot.artifactSha256; modelTabTitle = snapshot.modelTabTitle; sceneId = snapshot.sceneId;
 		viewport = snapshot.viewport; ready = snapshot.ready; saved = snapshot.saved; picked = snapshot.picked;
 	}
 	async function mountViewport(request: number, input: Parameters<typeof PreparedSceneViewport.mount>[1]) {
@@ -298,6 +301,7 @@
 			});
 			const previousViewport = loadSnapshot?.viewport;
 			viewport = nextViewport;
+			modelTabTitle = resolveLoadedModelTabTitle({ modelName: imported.modelName, sourceFileName: imported.sourceFileName, selectedFileName: file.name }, 'Benchmark E4 capture');
 			if (previousViewport && previousViewport !== nextViewport) previousViewport.dispose();
 			loadSnapshot = null;
 		} catch (cause) {
@@ -362,7 +366,7 @@
 	onDestroy(() => { generation += 1; controller?.abort(); viewport?.dispose(); });
 </script>
 
-<svelte:head><title>Benchmark E4 capture</title><meta name="description" content="Open one BOMC 1.2 model file and record a local rendering observation." /></svelte:head>
+<svelte:head><title>{modelTabTitle}</title><meta name="description" content="Open one BOMC 1.2 model file and record a local rendering observation." /></svelte:head>
 
 <main data-app="benchmark-capture" class:loaded-model={Boolean(result && run)}>
 	<BenchmarkHeader current="capture" />

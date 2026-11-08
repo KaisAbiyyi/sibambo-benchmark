@@ -1,20 +1,33 @@
 import { Box3, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { EngineFormat, EngineId, PartKey, Point3 } from '@sibambo/contracts';
+import type { ClipPlaneRecord, SceneProfile } from '@sibambo/contracts';
 import type { PreparedRuntimeGeometryGroup, PreparedRuntimeGeometryScene } from '@sibambo/scene-runtime/types';
 import { isCanonicalV3, validateCanonicalV3, canonicalV3ToLegacyBom, type CanonicalV3 } from './engines/canonical-v3';
 import type { BomEntity, BomModelJson, BomVector } from './engines/legacy-document';
 import { CleanPackageLoader } from './engines/cleanpkg/clean-package-loader';
+import { isEvolutionE1, isEvolutionE2, loadEvolutionCanonical, loadEvolutionE1, loadEvolutionE3 } from './engines/evolution-document';
 
 export type HistoricalEngine = Extract<EngineId, 'e1' | 'e2' | 'e3'>;
-export type HistoricalProfile = 'visual' | 'standard' | 'full' | 'canonical' | 'cleanpkg';
+export type HistoricalProfile = 'visual' | 'standard' | 'full' | 'canonical' | 'cleanpkg' | 'research' | 'exact';
 export type HistoricalImportedModel = {
 	preparedRuntimeScene: PreparedRuntimeGeometryScene;
 	appearance: { materials: Array<{ id: string; index: number; name?: string; baseColorRgba?: [number, number, number, number]; opacity: number; colorSpace: string; textureAsset?: string; textureWidthM?: number; textureHeightM?: number }>; assets: Array<{ path: string; bytes: Uint8Array }> };
 	counts: { faces: number; entities: number | null; instances: number | null; meshes: number };
-	diagnostics: { format: EngineFormat; sourceProfile: string; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown> };
-	scenes: [];
-	activeSceneId: null;
-	clipPlanes: [];
+	diagnostics: {
+		format: EngineFormat;
+		sourceProfile: string;
+		textureReferences: number;
+		limitations: string[];
+		cleanpkg?: Record<string, unknown>;
+		solidPreparationPasses?: number;
+		timings: { totalMs: number; parseDecodeMs: number; adaptationMs: number };
+	};
+	scenes: SceneProfile[];
+	activeSceneId: string | null;
+	clipPlanes: ClipPlaneRecord[];
+};
+type HistoricalImportedModelCore = Omit<HistoricalImportedModel, 'diagnostics'> & {
+	diagnostics: Omit<HistoricalImportedModel['diagnostics'], 'timings'>;
 };
 
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
@@ -26,13 +39,60 @@ const MAX_COORDINATE = 100_000;
 const IDENTITY_MATRIX = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 
 type HistoricalFace = { id: string; surface: string; color?: string; textureName?: string; areaM2: number; vertices: Point3[]; holes: Point3[][] };
+type HistoricalImportTimingAccumulator = { parseDecodeMs: number; adaptationMs: number };
 
 export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile?: HistoricalProfile): Promise<HistoricalImportedModel> {
+	const started = nowMs();
+	const timings: HistoricalImportTimingAccumulator = { parseDecodeMs: 0, adaptationMs: 0 };
+	const result = await importHistoricalModelCore(engine, input, sourceName, profile, timings);
+	return {
+		...result,
+		diagnostics: {
+			...result.diagnostics,
+			timings: {
+				totalMs: Math.max(0, nowMs() - started),
+				parseDecodeMs: Math.max(0, timings.parseDecodeMs),
+				adaptationMs: Math.max(0, timings.adaptationMs)
+			}
+		}
+	};
+}
+
+async function importHistoricalModelCore(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile: HistoricalProfile | undefined, timings: HistoricalImportTimingAccumulator): Promise<HistoricalImportedModelCore> {
 	if (input.byteLength > MAX_INPUT_BYTES) throw new Error('Historical model exceeds the 256 MiB input limit.');
 	if (engine === 'e3') {
-		if (profile !== 'cleanpkg') throw new Error('E3 requires the cleanpkg profile.');
 		if (!isZip(input)) throw new Error('E3 requires a CleanPKG ZIP container.');
-		const result = await new CleanPackageLoader().load(input, sourceName);
+		let modernGraph: Awaited<ReturnType<typeof loadEvolutionE3>> | null = null;
+		if (profile === 'visual' || profile === 'research' || profile === 'exact') modernGraph = await measureAsync(timings, 'parseDecodeMs', () => loadEvolutionE3(input));
+		else {
+			const sniffStarted = nowMs();
+			try {
+				modernGraph = await loadEvolutionE3(input);
+				timings.parseDecodeMs += Math.max(0, nowMs() - sniffStarted);
+			}
+			catch (cause) {
+				if (!(cause instanceof Error) || !cause.message.includes('requires CleanPKG 1.1.0')) throw cause;
+			}
+		}
+		if (modernGraph) {
+			const graph = modernGraph;
+			const modern = measureSync(timings, 'adaptationMs', () => loadEvolutionCanonical(graph, 'e3'));
+			if ((profile === 'visual' || profile === 'research' || profile === 'exact') && modern.profile !== profile) throw new Error('E3 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+					diagnostics: {
+						format: 'cleanpkg', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, cleanpkg: { version: modern.diagnostics.version },
+						solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
+			};
+		}
+		if (profile !== 'cleanpkg') throw new Error('E3 requires cleanpkg for legacy 1.0 or visual/research/exact for Evolution 1.1.');
+			const result = await new CleanPackageLoader().load(input, sourceName);
+			timings.parseDecodeMs += Math.max(0,
+				result.diagnostics.archiveReadMs + result.diagnostics.manifestParseMs + result.diagnostics.binaryDecodeMs
+			);
+			timings.adaptationMs += Math.max(0, result.diagnostics.scenePrepMs);
 		if (!result.preparedRuntimeScene.groups.length) throw new Error('CleanPKG contains no renderable geometry.');
 		const definitionSurfaceCount = result.manifest.definitions?.reduce((sum, definition) => sum + (definition.geometry?.binary?.surface_count ?? 0), 0) ?? 0;
 		return {
@@ -46,37 +106,65 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 			}, scenes: [], activeSceneId: null, clipPlanes: []
 		};
 	}
+	const parseStarted = nowMs();
 	const bytes = engine === 'e2' ? await maybeInflate(input) : input;
 	let document: unknown;
 	try { document = JSON.parse(new TextDecoder().decode(bytes)) as unknown; }
 	catch { throw new Error(`${engine.toUpperCase()} requires valid JSON${engine === 'e2' ? ' or bounded gzip JSON' : ''}.`); }
+	timings.parseDecodeMs += Math.max(0, nowMs() - parseStarted);
 	let parsed: BomModelJson;
 	let instanceCount: number | null = null;
 	let entityCount: number | null = null;
 	if (engine === 'e1') {
+		if (isEvolutionE1(document)) {
+			const modern = measureSync(timings, 'adaptationMs', () => loadEvolutionE1(document));
+			if (profile !== undefined && modern.profile !== profile) throw new Error('E1 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+					diagnostics: {
+						format: 'tiered-json', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
+			};
+		}
 		if (!isRecord(document) || document.schema_version !== '2.0' || !['visual', 'standard', 'full'].includes(String(document.export_level))) throw new Error('E1 requires its historical tiered JSON schema 2.0.');
 		if (profile !== undefined && document.export_level !== profile) throw new Error('E1 export profile does not match the provenance sidecar.');
 		if (!Array.isArray(document.entities)) throw new Error('E1 requires an entities array.');
 		parsed = document as BomModelJson;
 	} else {
+		if (isEvolutionE2(document)) {
+			const modern = measureSync(timings, 'adaptationMs', () => loadEvolutionCanonical(document, 'e2'));
+			if (profile !== undefined && modern.profile !== profile) throw new Error('E2 Evolution profile does not match the provenance sidecar.');
+			return {
+				...modern,
+					diagnostics: {
+						format: 'canonical-v3', sourceProfile: modern.profile, textureReferences: modern.diagnostics.textureReferences,
+						limitations: modern.diagnostics.limitations, solidPreparationPasses: modern.diagnostics.solidPreparationPasses
+					}
+			};
+		}
 		if (profile !== 'canonical') throw new Error('E2 requires the canonical profile.');
 		if (!isCanonicalV3(document)) throw new Error('E2 requires BOM Engine Canonical v3.');
+		const adaptationStarted = nowMs();
 		const errors = validateCanonicalV3(document);
 		if (errors.length) throw new Error(`E2 canonical v3 rejected: ${errors.slice(0, 3).join('; ')}`);
 		instanceCount = (document as CanonicalV3).nodes.filter((node) => node.kind === 'component_instance').length;
 		entityCount = (document as CanonicalV3).nodes.length;
 		parsed = canonicalV3ToLegacyBom(document);
+		timings.adaptationMs += Math.max(0, nowMs() - adaptationStarted);
 	}
+	const adaptationStarted = nowMs();
 	const faces = collectHistoricalFaces(parsed);
 	if (!faces.length) throw new Error(`${engine.toUpperCase()} contains no renderable faces.`);
 	const scene = prepareHistoricalFaces(faces);
+	timings.adaptationMs += Math.max(0, nowMs() - adaptationStarted);
 	return {
 		preparedRuntimeScene: scene,
 		appearance: { materials: [], assets: [] },
 		counts: { faces: faces.length, entities: entityCount, instances: instanceCount, meshes: scene.meshes.length },
-		diagnostics: {
-			format: engine === 'e1' ? 'tiered-json' : 'canonical-v3',
-			sourceProfile: String(parsed.export_level ?? profile),
+			diagnostics: {
+				format: engine === 'e1' ? 'tiered-json' : 'canonical-v3',
+				sourceProfile: engine === 'e2' ? 'canonical' : String(parsed.export_level ?? profile),
 			textureReferences: faces.filter((face) => face.textureName).length,
 			limitations: [
 				...(engine === 'e1' ? ['E1 native entity and component instance counts are unavailable and are exported as N/A.'] : []),
@@ -85,6 +173,22 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 			]
 		}, scenes: [], activeSceneId: null, clipPlanes: []
 	};
+}
+
+function nowMs() {
+	return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function measureSync<T>(timings: HistoricalImportTimingAccumulator, key: keyof HistoricalImportTimingAccumulator, run: () => T): T {
+	const started = nowMs();
+	try { return run(); }
+	finally { timings[key] += Math.max(0, nowMs() - started); }
+}
+
+async function measureAsync<T>(timings: HistoricalImportTimingAccumulator, key: keyof HistoricalImportTimingAccumulator, run: () => Promise<T>): Promise<T> {
+	const started = nowMs();
+	try { return await run(); }
+	finally { timings[key] += Math.max(0, nowMs() - started); }
 }
 
 function collectHistoricalFaces(document: BomModelJson): HistoricalFace[] {

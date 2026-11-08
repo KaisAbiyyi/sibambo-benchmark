@@ -1,12 +1,13 @@
 import { sha256, validateProvenance } from '@sibambo/provenance';
+import { EVOLUTION_FIDELITY_V1_POLICIES } from '@sibambo/provenance/policies/evolution-fidelity-v1';
 import type { EngineFormat, ResearchProvenance } from '@sibambo/contracts';
 import type { HistoricalEngine, HistoricalProfile } from './historical-import';
 
 const MAX_ARTIFACT_BYTES = 256 * 1024 * 1024;
-const POLICIES: Record<HistoricalEngine, { format: EngineFormat; profiles: readonly HistoricalProfile[]; producerSha: string }> = {
-	e1: { format: 'tiered-json', profiles: ['visual', 'standard', 'full'], producerSha: 'abdc70bbfd176c481be4a6a3e71f4a9944d4faee' },
-	e2: { format: 'canonical-v3', profiles: ['canonical'], producerSha: '657d8671a66a78d643935d891e5c8b07154b8948' },
-	e3: { format: 'cleanpkg', profiles: ['cleanpkg'], producerSha: 'd245b6873a992c87f7647c6b816c13e6ab7815e0' }
+const POLICIES: Record<HistoricalEngine, { format: EngineFormat; legacyProfiles: readonly HistoricalProfile[]; modernProfiles: readonly HistoricalProfile[]; producerSha: string }> = {
+	e1: { format: 'tiered-json', legacyProfiles: ['visual', 'standard', 'full'], modernProfiles: ['visual', 'research', 'exact'], producerSha: 'abdc70bbfd176c481be4a6a3e71f4a9944d4faee' },
+	e2: { format: 'canonical-v3', legacyProfiles: ['canonical'], modernProfiles: ['visual', 'research', 'exact'], producerSha: '657d8671a66a78d643935d891e5c8b07154b8948' },
+	e3: { format: 'cleanpkg', legacyProfiles: ['cleanpkg'], modernProfiles: ['visual', 'research', 'exact'], producerSha: 'd245b6873a992c87f7647c6b816c13e6ab7815e0' }
 };
 
 export async function admitHistoricalFile(file: File, engine: HistoricalEngine, sidecar?: unknown) {
@@ -28,10 +29,11 @@ export async function admitHistoricalFile(file: File, engine: HistoricalEngine, 
 	let evidenceIssue: string | null = null;
 	if (sidecar !== undefined) {
 		try {
-			const candidate = validateProvenance(sidecar, {
-				engine, format: selected.format, profiles: selected.profiles,
-				producer: { commitSha: [selected.producerSha] }
-			}) as ResearchProvenance;
+			const declaredProducer = (sidecar as { producer?: { sourceTreeSha256?: unknown } } | null)?.producer;
+				const modern = typeof declaredProducer?.sourceTreeSha256 === 'string';
+				const candidate = validateProvenance(sidecar, modern
+					? EVOLUTION_FIDELITY_V1_POLICIES[engine]
+					: { engine, format: selected.format, profiles: selected.legacyProfiles, producer: { commitSha: [selected.producerSha] } }) as ResearchProvenance;
 			if (candidate.artifact.bytes !== file.size) throw new Error('Artifact byte count mismatch: provenance belongs to another file.');
 			if (artifactSha256 !== candidate.artifact.sha256.toLowerCase()) throw new Error('Artifact SHA-256 mismatch: provenance belongs to another file.');
 			provenance = candidate;
