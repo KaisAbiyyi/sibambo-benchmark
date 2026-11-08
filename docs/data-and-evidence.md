@@ -32,6 +32,8 @@ The New benchmark route saves a normal version 1 run. Its versioned simpleBenchm
 
 E2 and E3 read the fidelity profile from the decoded Evolution metadata. Auto-detect records UNKNOWN when the metadata is absent. A specific selection must match the embedded declaration. JSON and CSV expose producerProfile separately from the legacy profile field, which retains container labels for compatibility with existing provenance and saved runs. History filters use the producer profile. Existing E2 and E3 records with only container labels appear as UNKNOWN.
 
+New benchmark uses the Evolution decoder for E2 Canonical 3.1 and E3 CleanPKG 1.1. Modern receipts must match the artifact digest, byte count, embedded fidelity profile, and embedded producer tree. The producer tree must be on the reviewed allowlist. An unknown tree cannot qualify through a legacy commit pin. A matching original SKP is required separately for the size comparison. The Ruby writer fixtures used for tests are generated models with constructed source-binding evidence. Native SketchUp capture and fidelity acceptance remain separate.
+
 Replacing an artifact or changing Evolution clears attached evidence files, notes, reviewer details, and the image selection. On first selection, evidence may be staged before the artifact. The existing reader still determines which container versions can be previewed.
 
 The source file must be at most 512 MiB and is used for local hashing. Size reduction is calculated from measured original and artifact byte counts only if the original's SHA-256 and size match the attached provenance or a matching producer receipt. Conflicting bindings leave reduction unavailable. Source and artifact binaries stay out of the dataset.

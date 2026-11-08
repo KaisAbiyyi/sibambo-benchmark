@@ -6,6 +6,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
 import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
 import { bytesFor } from '../unit/helpers/research-fixtures';
+import { modernEvolutionFixture } from '../unit/helpers/modern-evolution-fixtures';
+import { EVOLUTION_FIDELITY_V1_SOURCE_TREES } from '@sibambo/provenance/policies/evolution-fidelity-v1';
 
 const sha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
 const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/octet-stream', buffer });
@@ -102,6 +104,70 @@ for (const engine of ['e2', 'e3'] as const) {
 		await expect(page.getByRole('alert')).toContainText('Embedded Evolution fidelity metadata is invalid');
 	});
 }
+
+for (const engine of ['e2', 'e3'] as const) {
+	for (const profile of ['exact', 'visual'] as const) {
+		test(engine + ' ' + profile + ' renders Ruby writer bytes and saves hash-bound modern provenance', async ({ page }) => {
+			const fixture = modernEvolutionFixture(engine, profile);
+			await page.goto('/benchmark');
+			await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption(engine);
+			await page.getByLabel(profileLabel).selectOption(profile);
+			await page.getByLabel('Provenance sidecar (optional)').setInputFiles(file('provenance.json', Buffer.from(JSON.stringify(fixture.provenance))));
+			await page.getByLabel('Original SKP (optional)').setInputFiles(file('fixture-source.skp', fixture.original));
+			await upload(page, fixture.name, fixture.artifact);
+			await expect(page.getByRole('status')).toHaveText('Renderer ready');
+			await expect(page.locator('.canvas canvas')).toBeVisible();
+			await expect(page.getByRole('combobox', { name: 'Scene', exact: true }).locator('option')).toHaveCount(2);
+			await page.getByRole('button', { name: 'Save Benchmark' }).click();
+			await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+			const data = JSON.parse(await download(page, 'JSON'));
+			expect(data.runs).toHaveLength(1);
+			const run = data.runs[0];
+			expect(run).toMatchObject({
+				engine, profile, producerProfile: profile, evidenceLevel: 'provenance-matched',
+				artifactSha256: fixture.provenance.artifact.sha256, provenance: fixture.provenance,
+				measurements: { fileBytes: fixture.artifact.length, sourceBytes: fixture.original.length, sizeReductionBytes: fixture.original.length - fixture.artifact.length, sceneCount: 2, clipPlaneCount: 1 },
+				diagnostics: {
+					fidelity: 'NOT_RUN',
+					sourceFormat: { documentVersion: engine === 'e2' ? '3.1.0' : '1.1.0' },
+					simpleBenchmark: { sourceBinding: 'provenance', original: { sha256: fixture.provenance.model.sourceSha256 } }
+				},
+				renderer: { ready: true }
+			});
+			expect(run.measurements.sizeReductionPercent).toBeCloseTo(100 * (fixture.original.length - fixture.artifact.length) / fixture.original.length);
+			expect(run.renderer.viewport.width).toBeGreaterThan(0);
+			const csv = await download(page, 'CSV');
+			expect(csv).toContain(fixture.provenance.artifact.sha256);
+			expect(csv).toContain(fixture.provenance.model.sourceSha256!);
+		});
+	}
+}
+
+test('modern evidence cannot bind a different allowed producer, profile, or source file', async ({ page }) => {
+	const fixture = modernEvolutionFixture('e3', 'exact');
+	await page.goto('/benchmark');
+	await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption('e3');
+	for (const mismatch of ['producer', 'profile', 'source'] as const) {
+		const receipt = structuredClone(fixture.provenance);
+		const source = Buffer.from(fixture.original);
+		if (mismatch === 'producer') receipt.producer.sourceTreeSha256 = EVOLUTION_FIDELITY_V1_SOURCE_TREES[1];
+		if (mismatch === 'profile') receipt.artifact.profile = 'visual';
+		if (mismatch === 'source') source[0] ^= 0xff;
+		await page.getByLabel('Model artifact').setInputFiles(file(mismatch + '.cleanpkg', fixture.artifact));
+		await page.getByLabel('Provenance sidecar (optional)').setInputFiles(file('provenance.json', Buffer.from(JSON.stringify(receipt))));
+		await page.getByLabel('Original SKP (optional)').setInputFiles(file('fixture-source.skp', source));
+		await page.getByRole('button', { name: 'Load model' }).click();
+		await expect(page.getByRole('status')).toHaveText('Renderer ready');
+		await page.getByRole('button', { name: 'Save Benchmark' }).click();
+		await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+	}
+	const { runs } = JSON.parse(await download(page, 'JSON'));
+	expect(runs).toHaveLength(3);
+	for (const run of runs) {
+		expect(run).toMatchObject({ producerProfile: 'exact', measurements: { sizeReductionBytes: null, sizeReductionPercent: null }, diagnostics: { simpleBenchmark: { sourceBinding: 'NOT_RUN' } } });
+		expect(run.evidenceLevel).toBe(run.fileName === 'source.cleanpkg' ? 'provenance-matched' : 'file-only');
+	}
+});
 
 test('E4 saves verified size and raw performance evidence and round-trips through history', async ({ page, browser }) => {
 	test.setTimeout(60_000);

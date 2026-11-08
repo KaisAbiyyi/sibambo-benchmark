@@ -37,11 +37,11 @@ export function validateProvenance(value: unknown, policy: EnginePolicy): Resear
 	if (!nonempty(p.producer?.label) || !nonempty(p.model?.id) || !nonempty(p.capture?.id) || !nonempty(p.capture?.evidence) || !nonempty(p.capture?.exportedAt) || !Number.isFinite(Date.parse(p.capture.exportedAt)) || !['operator-attested', 'exporter-capture'].includes(p.capture.method)) {
 		throw new Error('Incomplete provenance: producer, model, capture date, method and evidence source are required.');
 	}
-	const producerAllowed = policy.engine === 'e4'
+	const producerAllowed = policy.engine === 'e4' || policy.producer.sourceTreeSha256 !== undefined
 		? Boolean(p.producer.sourceTreeSha256 && policy.producer.sourceTreeSha256?.includes(p.producer.sourceTreeSha256))
 		: Boolean(p.producer.commitSha && policy.producer.commitSha?.includes(p.producer.commitSha));
 	if (!producerAllowed) {
-		throw new Error(`Unrecognized ${policy.engine.toUpperCase()} producer identity. Historical snapshots and E4 source trees must be explicitly registered.`);
+		throw new Error(`Unrecognized ${policy.engine.toUpperCase()} producer identity. Producer commits and source trees must be explicitly registered.`);
 	}
 	if (!policy.profiles.includes(p.artifact.profile)) throw new Error('Profile is not valid for this engine.');
 	if (p.model.sourceSha256 !== undefined && !hash64.test(p.model.sourceSha256)) throw new Error('Invalid source model SHA-256.');

@@ -1,4 +1,5 @@
 import { sha256, validateProvenance } from '@sibambo/provenance';
+import { EVOLUTION_FIDELITY_V1_POLICIES } from '@sibambo/provenance/policies/evolution-fidelity-v1';
 import type { EngineFormat, ResearchProvenance } from '@sibambo/contracts';
 import type { HistoricalEngine, HistoricalProfile } from './historical-import';
 
@@ -9,7 +10,7 @@ const POLICIES: Record<HistoricalEngine, { format: EngineFormat; profiles: reado
 	e3: { format: 'cleanpkg', profiles: ['cleanpkg'], producerSha: 'd245b6873a992c87f7647c6b816c13e6ab7815e0' }
 };
 
-export async function admitHistoricalFile(file: File, engine: HistoricalEngine, sidecar?: unknown) {
+export async function admitHistoricalFile(file: File, engine: HistoricalEngine, sidecar?: unknown, allowModernEvolution = false) {
 	const startedAt = performance.now();
 	if (file.size <= 0 || file.size > MAX_ARTIFACT_BYTES) throw new Error('Historical artifact is empty or exceeds the 256 MiB limit.');
 	const selected = POLICIES[engine];
@@ -28,7 +29,9 @@ export async function admitHistoricalFile(file: File, engine: HistoricalEngine, 
 	let evidenceIssue: string | null = null;
 	if (sidecar !== undefined) {
 		try {
-			const candidate = validateProvenance(sidecar, {
+			const declaredTree = (sidecar as { producer?: { sourceTreeSha256?: unknown } } | null)?.producer?.sourceTreeSha256;
+			const modern = allowModernEvolution && engine !== 'e1' && declaredTree !== undefined;
+			const candidate = validateProvenance(sidecar, modern ? EVOLUTION_FIDELITY_V1_POLICIES[engine] : {
 				engine, format: selected.format, profiles: selected.profiles,
 				producer: { commitSha: [selected.producerSha] }
 			}) as ResearchProvenance;
@@ -40,7 +43,7 @@ export async function admitHistoricalFile(file: File, engine: HistoricalEngine, 
 		}
 	}
 	return {
-		engine, profile: (provenance?.artifact.profile as HistoricalProfile | undefined) ?? (engine === 'e1' ? undefined : engine === 'e2' ? 'canonical' : 'cleanpkg'),
+		engine, profile: engine === 'e1' ? provenance?.artifact.profile as HistoricalProfile | undefined : engine === 'e2' ? 'canonical' as const : 'cleanpkg' as const,
 		buffer, provenance, evidenceIssue, artifactSha256, gzip,
 		fileReadMs, admissionMs: Math.max(0, performance.now() - startedAt - fileReadMs)
 	};

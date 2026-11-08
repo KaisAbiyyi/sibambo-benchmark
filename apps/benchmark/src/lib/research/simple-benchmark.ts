@@ -44,12 +44,12 @@ export async function loadBenchmark(
 		catch { issue = 'Provenance could not be read as bounded JSON.'; }
 	}
 	signal.throwIfAborted();
-	const admitted = await (engine === 'e4' ? admitE4File(file, manifest) : admitHistoricalFile(file, engine, manifest));
+	const admitted = await (engine === 'e4' ? admitE4File(file, manifest) : admitHistoricalFile(file, engine, manifest, true));
 	signal.throwIfAborted();
 	const workerStart = performance.now();
 	const model = await (engine === 'e4'
 		? loadE4InWorker(admitted.buffer, file.name, signal, ({ message }) => onProgress(message))
-		: loadHistoricalInWorker(admitted.buffer, engine, benchmarkFormats[engine].loaderProfile, file.name, signal, ({ message }) => onProgress(message)));
+		: loadHistoricalInWorker(admitted.buffer, engine, benchmarkFormats[engine].loaderProfile, file.name, signal, ({ message }) => onProgress(message), true));
 	const workerRoundTripMs = performance.now() - workerStart;
 	signal.throwIfAborted();
 	const e4 = 'bounds' in model ? model : null;
@@ -72,11 +72,19 @@ export async function loadBenchmark(
 		scene.groups.reduce((sum, group) => sum + group.indices.byteLength + group.matrices.byteLength + (group.batchPositions?.byteLength ?? 0) + (group.batchNormals?.byteLength ?? 0) + (group.batchUvs?.byteLength ?? 0), 0) +
 		[...(scene.edgeSets ?? []), ...(scene.solidEdgeSets ?? [])].reduce((sum, edge) => sum + edge.positions.byteLength + edge.flags.byteLength + edge.matrices.byteLength, 0);
 	const build = __SIBAMBO_APP_BUILD__;
-	// Legacy provenance calls the container a profile. Preserve that binding separately from fidelity.
-	const storageProfile = engine === 'e4' ? profile
-		: isKnownProducerProfile(admitted.provenance?.artifact.profile) ? embeddedProfile : benchmarkFormats[engine].loaderProfile;
-	const provenance = admitted.provenance?.artifact.profile === storageProfile ? admitted.provenance : null;
-	issue ??= admitted.evidenceIssue ?? (admitted.provenance && !provenance ? 'The selected profile does not match provenance.' : null);
+	// Legacy provenance uses the container label. Modern receipts must match the wire profile and producer tree.
+	const embeddedTree = historical?.modernSourceTreeSha256;
+	const storageProfile = engine === 'e4' || embeddedTree ? embeddedProfile : benchmarkFormats[engine].loaderProfile;
+	let provenance = admitted.provenance;
+	if (provenance && provenance.artifact.profile !== storageProfile) {
+		issue = 'The embedded profile does not match the provenance record.';
+		provenance = null;
+	} else if (provenance && engine !== 'e4' && (embeddedTree || isKnownProducerProfile(provenance.artifact.profile)) &&
+		provenance.producer.sourceTreeSha256 !== embeddedTree) {
+		issue = 'The embedded producer source tree does not match the provenance record.';
+		provenance = null;
+	}
+	issue ??= admitted.evidenceIssue;
 	const id = crypto.randomUUID();
 	const run: BenchmarkRun = {
 		schemaVersion: 1, id, loadAttemptId: id, engine, profile: storageProfile, producerProfile: embeddedProfile,

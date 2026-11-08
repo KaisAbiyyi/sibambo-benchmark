@@ -84,47 +84,65 @@ function now(): number {
 	return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
+type CleanPackageArchive = {
+	entries: Record<string, Uint8Array>;
+	manifest: CleanPackageManifest;
+	manifestBytes: number;
+	sourceFileBytes: number;
+	archiveReadMs: number;
+	manifestParseMs: number;
+};
+
+export async function readCleanPackageArchive(buffer: ArrayBuffer | Uint8Array, limits?: Partial<CleanPackageLimits>): Promise<CleanPackageArchive> {
+	const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+	const sourceFileBytes = uint8.byteLength;
+	if (sourceFileBytes > 256 * 1024 * 1024) throw new Error('CleanPKG exceeds the 256 MiB compressed input limit.');
+
+	// 1. Unzip archive
+	const unzipStarted = now();
+	let unzipped: Record<string, Uint8Array>;
+	try {
+		unzipped = await unzipCleanPackage(uint8, resolveCleanPackageLimits(limits));
+	} catch (err) {
+		throw new Error(`File cleanpkg terdistorsi atau bukan arsip ZIP valid: ${err instanceof Error ? err.message : String(err)}`);
+	}
+	const archiveReadMs = now() - unzipStarted;
+
+	// Validate entry paths for security
+	for (const path of Object.keys(unzipped)) {
+		const cleanPath = path.replace(/\\/g, '/');
+		if (cleanPath.includes('../') || cleanPath.startsWith('/') || /^[a-zA-Z]:/.test(cleanPath)) {
+			throw new Error(`Keamanan cleanpkg: path traversal ditolak (${path}).`);
+		}
+	}
+
+	// 2. Extract and parse manifest.json
+	const manifestEntry = unzipped['manifest.json'];
+	if (!manifestEntry) {
+		throw new Error('File cleanpkg tidak valid: manifest.json tidak ditemukan di dalam paket.');
+	}
+	const manifestBytes = manifestEntry.byteLength;
+	const manifestParseStarted = now();
+	let manifest: CleanPackageManifest;
+	try {
+		manifest = JSON.parse(strFromU8(manifestEntry));
+	} catch (err) {
+		throw new Error(`Gagal membaca manifest.json pada cleanpkg: ${err instanceof Error ? err.message : String(err)}`);
+	}
+	const manifestParseMs = now() - manifestParseStarted;
+	if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('CleanPKG manifest must be an object.');
+	return { entries: unzipped, manifest, manifestBytes, sourceFileBytes, archiveReadMs, manifestParseMs };
+}
+
 export class CleanPackageLoader {
 	private binaryCopiesCount = 0;
 
-	async load(buffer: ArrayBuffer | Uint8Array, fileName = 'model.cleanpkg', options: CleanPackageLoadOptions = {}): Promise<AdaptedCleanPackageResult> {
-		const loadStarted = now();
-		const uint8 = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-		const sourceFileBytes = uint8.byteLength;
-		if (sourceFileBytes > 256 * 1024 * 1024) throw new Error('CleanPKG exceeds the 256 MiB compressed input limit.');
+	async load(buffer: ArrayBuffer | Uint8Array, _fileName = 'model.cleanpkg', options: CleanPackageLoadOptions = {}): Promise<AdaptedCleanPackageResult> {
+		return this.loadArchive(await readCleanPackageArchive(buffer, options.limits));
+	}
 
-		// 1. Unzip archive
-		const unzipStarted = now();
-		let unzipped: Record<string, Uint8Array>;
-		try {
-			unzipped = await unzipCleanPackage(uint8, resolveCleanPackageLimits(options.limits));
-		} catch (err) {
-			throw new Error(`File cleanpkg terdistorsi atau bukan arsip ZIP valid: ${err instanceof Error ? err.message : String(err)}`);
-		}
-		const archiveReadMs = now() - unzipStarted;
-
-		// Validate entry paths for security
-		for (const path of Object.keys(unzipped)) {
-			const cleanPath = path.replace(/\\/g, '/');
-			if (cleanPath.includes('../') || cleanPath.startsWith('/') || /^[a-zA-Z]:/.test(cleanPath)) {
-				throw new Error(`Keamanan cleanpkg: path traversal ditolak (${path}).`);
-			}
-		}
-
-		// 2. Extract and parse manifest.json
-		const manifestEntry = unzipped['manifest.json'];
-		if (!manifestEntry) {
-			throw new Error('File cleanpkg tidak valid: manifest.json tidak ditemukan di dalam paket.');
-		}
-		const manifestBytes = manifestEntry.byteLength;
-		const manifestParseStarted = now();
-		let manifest: CleanPackageManifest;
-		try {
-			manifest = JSON.parse(strFromU8(manifestEntry));
-		} catch (err) {
-			throw new Error(`Gagal membaca manifest.json pada cleanpkg: ${err instanceof Error ? err.message : String(err)}`);
-		}
-		const manifestParseMs = now() - manifestParseStarted;
+	loadArchive(archive: CleanPackageArchive): AdaptedCleanPackageResult {
+		const { entries: unzipped, manifest, manifestBytes, sourceFileBytes, archiveReadMs, manifestParseMs } = archive;
 		const materials: CleanMaterialRuntime[] = (manifest.materials || []).map((material, index) => ({
 			index,
 			id: material.id,

@@ -3,7 +3,7 @@
 import { importHistoricalModel, type HistoricalEngine, type HistoricalProfile } from './historical-import';
 import type { LoadProgress } from '@sibambo/contracts';
 
-type LoadMessage = { type: 'load'; id: number; engine: HistoricalEngine; profile: HistoricalProfile | undefined; buffer: ArrayBuffer; sourceName: string };
+type LoadMessage = { type: 'load'; id: number; engine: HistoricalEngine; profile: HistoricalProfile | undefined; buffer: ArrayBuffer; sourceName: string; allowModernEvolution?: boolean };
 type CancelMessage = { type: 'cancel'; id: number };
 type WorkerProgress = LoadProgress<'reading' | 'decoding' | 'geometry' | 'complete', 'stage'>;
 const cancelled = new Set<number>();
@@ -27,7 +27,7 @@ self.onmessage = async (event: MessageEvent<LoadMessage | CancelMessage>) => {
 	try {
 		progress({ stage: 'reading', completed: 1, total: 3, unit: 'stage', message: 'Artifact passed format and hash checks' });
 		progress({ stage: 'decoding', completed: 2, total: 3, unit: 'stage', message: `Decoding ${message.engine.toUpperCase()} in the Benchmark worker` });
-		const result = await importHistoricalModel(message.engine, new Uint8Array(message.buffer), message.sourceName, message.profile);
+		const result = await importHistoricalModel(message.engine, new Uint8Array(message.buffer), message.sourceName, message.profile, message.allowModernEvolution);
 		if (cancelled.has(message.id)) { self.postMessage({ type: 'cancelled', id: message.id }); return; }
 		progress({ stage: 'geometry', completed: 3, total: 3, unit: 'stage', message: 'Prepared historical geometry for the viewport' });
 		progress({ stage: 'complete', completed: 3, total: 3, unit: 'stage', message: 'Import data ready; preparing the viewport' });

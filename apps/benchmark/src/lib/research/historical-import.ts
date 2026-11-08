@@ -1,9 +1,10 @@
 import { Box3, ShapeUtils, Vector2, Vector3 } from 'three';
-import type { EngineFormat, EngineId, PartKey, Point3 } from '@sibambo/contracts';
+import type { ClipPlaneRecord, EngineFormat, EngineId, PartKey, Point3, SceneProfile } from '@sibambo/contracts';
 import type { PreparedRuntimeGeometryGroup, PreparedRuntimeGeometryScene } from '@sibambo/scene-runtime/types';
 import { isCanonicalV3, validateCanonicalV3, canonicalV3ToLegacyBom, type CanonicalV3 } from './engines/canonical-v3';
 import type { BomEntity, BomModelJson, BomVector } from './engines/legacy-document';
-import { CleanPackageLoader } from './engines/cleanpkg/clean-package-loader';
+import { CleanPackageLoader, readCleanPackageArchive } from './engines/cleanpkg/clean-package-loader';
+import { isEvolutionE2, loadEvolutionCanonical, loadEvolutionE3, type EvolutionDocumentLoadResult } from './engines/evolution-document';
 import { historicalProducerProfile, type ProducerProfile } from './producer-profile';
 
 export type HistoricalEngine = Extract<EngineId, 'e1' | 'e2' | 'e3'>;
@@ -12,10 +13,10 @@ export type HistoricalImportedModel = {
 	preparedRuntimeScene: PreparedRuntimeGeometryScene;
 	appearance: { materials: Array<{ id: string; index: number; name?: string; baseColorRgba?: [number, number, number, number]; opacity: number; colorSpace: string; textureAsset?: string; textureWidthM?: number; textureHeightM?: number }>; assets: Array<{ path: string; bytes: Uint8Array }> };
 	counts: { faces: number; entities: number | null; instances: number | null; meshes: number };
-	diagnostics: { format: EngineFormat; sourceProfile: string; producerProfile?: ProducerProfile | null; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown> };
-	scenes: [];
-	activeSceneId: null;
-	clipPlanes: [];
+	diagnostics: { format: EngineFormat; sourceProfile: string; producerProfile?: ProducerProfile | null; modernSourceTreeSha256?: string; textureReferences: number; limitations: string[]; cleanpkg?: Record<string, unknown>; documentVersion?: string; solidPreparationPasses?: number };
+	scenes: SceneProfile[];
+	activeSceneId: string | null;
+	clipPlanes: ClipPlaneRecord[];
 };
 
 const MAX_INPUT_BYTES = 256 * 1024 * 1024;
@@ -28,12 +29,17 @@ const IDENTITY_MATRIX = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0,
 
 type HistoricalFace = { id: string; surface: string; color?: string; textureName?: string; areaM2: number; vertices: Point3[]; holes: Point3[][] };
 
-export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile?: HistoricalProfile): Promise<HistoricalImportedModel> {
+export async function importHistoricalModel(engine: HistoricalEngine, input: Uint8Array, sourceName: string, profile?: HistoricalProfile, allowModernEvolution = false): Promise<HistoricalImportedModel> {
 	if (input.byteLength > MAX_INPUT_BYTES) throw new Error('Historical model exceeds the 256 MiB input limit.');
 	if (engine === 'e3') {
 		if (profile !== 'cleanpkg') throw new Error('E3 requires the cleanpkg profile.');
 		if (!isZip(input)) throw new Error('E3 requires a CleanPKG ZIP container.');
-		const result = await new CleanPackageLoader().load(input, sourceName);
+		const archive = await readCleanPackageArchive(input);
+		if (allowModernEvolution && archive.manifest.format?.version === '1.1.0') {
+			const graph = loadEvolutionE3(archive.manifest, archive.entries);
+			return modernResult(loadEvolutionCanonical(graph, 'e3'), 'cleanpkg', String(graph.evolution.source_tree_sha256));
+		}
+		const result = new CleanPackageLoader().loadArchive(archive);
 		if (!result.preparedRuntimeScene.groups.length) throw new Error('CleanPKG contains no renderable geometry.');
 		const definitionSurfaceCount = result.manifest.definitions?.reduce((sum, definition) => sum + (definition.geometry?.binary?.surface_count ?? 0), 0) ?? 0;
 		return {
@@ -63,6 +69,10 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 	} else {
 		if (profile !== 'canonical') throw new Error('E2 requires the canonical profile.');
 		if (!isCanonicalV3(document)) throw new Error('E2 requires BOM Engine Canonical v3.');
+		if (allowModernEvolution && document.format.version.startsWith('3.1.')) {
+			if (!isEvolutionE2(document)) throw new Error('Evolution E2 3.1 fidelity metadata is missing or invalid.');
+			return modernResult(loadEvolutionCanonical(document, 'e2'), 'canonical-v3', String(document.evolution.source_tree_sha256));
+		}
 		const errors = validateCanonicalV3(document);
 		if (errors.length) throw new Error(`E2 canonical v3 rejected: ${errors.slice(0, 3).join('; ')}`);
 		instanceCount = (document as CanonicalV3).nodes.filter((node) => node.kind === 'component_instance').length;
@@ -88,6 +98,19 @@ export async function importHistoricalModel(engine: HistoricalEngine, input: Uin
 				'Historical JSON texture references are not embedded; material/texture fidelity is not measured.'
 			]
 		}, scenes: [], activeSceneId: null, clipPlanes: []
+	};
+}
+
+function modernResult(model: EvolutionDocumentLoadResult, format: EngineFormat, sourceTreeSha256: string): HistoricalImportedModel {
+	if (!model.preparedRuntimeScene.groups.length) throw new Error('Evolution artifact contains no renderable geometry.');
+	const { profile, diagnostics, ...scene } = model;
+	return {
+		...scene,
+		diagnostics: {
+			format, sourceProfile: profile, producerProfile: profile, modernSourceTreeSha256: sourceTreeSha256,
+			textureReferences: diagnostics.textureReferences, limitations: diagnostics.limitations,
+			documentVersion: diagnostics.version, solidPreparationPasses: diagnostics.solidPreparationPasses
+		}
 	};
 }
 
