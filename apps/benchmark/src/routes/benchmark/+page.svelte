@@ -49,7 +49,8 @@
 		? history.filter((item) => item.id !== selected?.id && item.engine === 'e4' && item.profile === (selected?.profile === 'exact' ? 'visual' : 'exact') && relatedSource(item) === source)
 		: []);
 	let cameraReference = $derived(selected && run && selected.engine === 'e4' && run.engine === 'e4' &&
-		selected.profile !== run.profile && source && source === relatedSource(run) &&
+		((selected.profile === 'exact' && run.profile === 'visual') || (selected.profile === 'visual' && run.profile === 'exact')) &&
+		source && source === relatedSource(run) &&
 		selected.diagnostics.activeSceneId === sceneId ? selected.renderer?.camera : null);
 
 	const message = (cause: unknown) => cause instanceof Error ? cause.message : 'The operation could not be completed.';
@@ -189,6 +190,10 @@
 				['sizeReductionPercent', (item) => item.measurements.sizeReductionPercent],
 				['performanceReceiptSha256', (item) => simpleEvidence(item)?.performance?.sha256],
 				['producerWallClockMs', (item) => item.measurements.producerWallClockMs],
+				['producerStageMs', (item) => {
+					const stages = simpleEvidence(item)?.performance?.producerStageMs;
+					return stages ? JSON.stringify(stages) : null;
+				}],
 				['visualNotes', (item) => simpleEvidence(item)?.review.notes],
 				['reviewerRole', (item) => simpleEvidence(item)?.review.role],
 				['reviewerExperience', (item) => simpleEvidence(item)?.review.experience],
@@ -351,6 +356,7 @@
 	button:disabled { opacity: .55; cursor: default; }
 	button.save { color: white; background: var(--color-primary-strong); }
 	.canvas { height: clamp(240px, 41vh, 440px); background: var(--color-canvas); position: relative; }
+	.canvas :global(canvas) { display: block; touch-action: none; }
 	.warning, [role="alert"] { color: var(--color-warning); }
 	.history { display: grid; gap: .35rem; padding: 0; list-style: none; }
 	article { overflow-wrap: anywhere; }

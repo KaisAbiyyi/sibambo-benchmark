@@ -26,6 +26,16 @@ Export JSON to preserve or move a dataset. Dataset JSON import and export are ca
 
 The server catalog is a static JSON manifest. The publication copy of [research-catalog.json](../apps/benchmark/src/lib/server/research-catalog.json) is empty, and no SKP or BOMC capture binaries are included. A deployment configured to use this publication manifest returns an empty array from **GET /api/research/catalog**. A non-empty deployment needs each catalog entry’s file provisioned at the configured filesystem root; the catalog endpoint omits missing or size-mismatched files and the artifact endpoint checks bytes and SHA-256 before responding. Filesystem overrides do not provide durable hosted storage. A standalone hosted build or deployment is not verified by this snapshot.
 
+## One-form benchmark
+
+The New benchmark route saves a normal version 1 run. Its versioned simpleBenchmark diagnostic contains review notes, the selected original SKP identity, source-binding status, and performance evidence. The shared dataset and existing run IDs remain compatible. A repeated Save click does not create another observation. Load the model again to intentionally record a distinct run.
+
+The source file must be at most 512 MiB and is used for local hashing. Size reduction is calculated from measured original and artifact byte counts only if the original's SHA-256 and size match the attached provenance or a matching producer receipt. Conflicting bindings leave reduction unavailable. Source and artifact binaries stay out of the dataset.
+
+The performance.json field accepts UTF-8 JSON objects up to 1 MiB and preserves the exact raw text and byte SHA-256. The producer's t8-runtime-capture-v1 and adaptive-preview-runtime-v1 receipts contribute total wall time and observed stage durations only for a successful export whose artifact SHA-256, size, and profile match the loaded BOMC. Unrecognized or mismatched receipts retain their raw text and have unavailable measurements. Producer measurements are reported separately from browser timing. Renderer readiness records an observation and leaves fidelity at NOT_RUN.
+
+History shows both existing and new runs. Filters apply to JSON and CSV exports. JSON carries raw receipts for archival use and can be imported with the existing merge rules. CSV includes selected measurements, evidence hashes, and review fields. Exact and Visual history can link by source SHA-256. Applying a saved position and target requires the same source and scene. Camera projection, viewport, consumer build, and environment must still be checked for research comparability.
+
 ## Timing definitions
 
 Measurements use separate origins and may overlap. Do not add them together as if they were non-overlapping phases.

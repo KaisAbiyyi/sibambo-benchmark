@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   benchmark:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -27,8 +27,9 @@ jobs:
           bun-version: '1.3.14'
       - run: bun install --frozen-lockfile
       - run: bun run check
-      - run: bun test apps/benchmark/unit
-      - run: bunx playwright install --with-deps chromium
+      - run: bun test ./unit
+        working-directory: apps/benchmark
+      - run: bunx playwright install chromium
       - run: bunx playwright test tests/simple-benchmark.spec.ts
         working-directory: apps/benchmark
       - run: bun run build

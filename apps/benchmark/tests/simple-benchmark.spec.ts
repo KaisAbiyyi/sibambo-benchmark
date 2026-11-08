@@ -25,7 +25,7 @@ async function download(page: Page, format: 'JSON' | 'CSV') {
 for (const engine of ['e2', 'e3'] as const) {
 	test(engine + ' uses its own loader and saves file-only history', async ({ page }) => {
 		await page.goto('/benchmark');
-		await page.getByLabel('Evolution', { exact: true }).selectOption(engine);
+		await page.getByRole('combobox', { name: 'Evolution', exact: true }).selectOption(engine);
 		const profile = engine === 'e2' ? 'canonical' : 'cleanpkg';
 		await expect(page.getByLabel('Format / profile')).toHaveValue(profile);
 		await expect(page.getByLabel('Format / profile').locator('option')).toHaveCount(1);
@@ -58,7 +58,7 @@ test('E4 saves verified size and raw performance evidence and round-trips throug
 	const receipt = '\uFEFF' + JSON.stringify({
 		schema_version: 't8-runtime-capture-v1', profile: 'exact', actual_bomc_profile: 'exact',
 		bomc_sha256: sha256(artifact), bomc_bytes: artifact.length, source_model_bytes: original.length, source_model_sha256: sha256(original),
-		export_status: 'success', real_runtime_evidence: true, timings: { total_wall_clock_ms: 125, stage_timings: {} }
+		export_status: 'success', real_runtime_evidence: true, timings: { total_wall_clock_ms: 125, stage_timings: { WRITE: { duration_ms: 20 } } }
 	}, null, 2) + '\r\n';
 	await page.goto('/');
 	await page.getByRole('link', { name: 'New benchmark' }).first().click();
@@ -79,7 +79,7 @@ test('E4 saves verified size and raw performance evidence and round-trips throug
 		measurements: { sizeReductionPercent: 50, sizeReductionBytes: artifact.length, producerWallClockMs: 125, totalGpuMemoryBytes: null },
 		diagnostics: { fidelity: 'NOT_RUN', simpleBenchmark: {
 			sourceBinding: 'provenance', original: { sha256: sha256(original) },
-			performance: { raw: receipt, sha256: sha256(Buffer.from(receipt)), status: 'MATCHED' }
+			performance: { raw: receipt, sha256: sha256(Buffer.from(receipt)), status: 'MATCHED', producerStageMs: { WRITE: 20 } }
 		} }
 	});
 	const csv = await download(page, 'CSV');
@@ -133,13 +133,33 @@ test('rejects the wrong format and BOMC profile, and keeps unmatched evidence un
 });
 
 test('opens a local exporter-produced E4 Exact artifact', async ({ page }) => {
+	test.setTimeout(90_000);
 	const path = process.env.SIBAMBO_BENCHMARK_REAL_E4;
 	test.skip(!path, 'Set SIBAMBO_BENCHMARK_REAL_E4 to a local Exact BOMC export.');
 	const bytes = await readFile(path!);
 	await page.goto('/benchmark');
 	await upload(page, 'local-export.bomc', bytes);
+	await expect(page.getByRole('status').filter({ hasText: 'Renderer ready' }).or(page.getByRole('alert'))).toBeVisible({ timeout: 45_000 });
+	await expect(page.getByRole('alert')).toHaveCount(0);
 	await expect(page.getByRole('status')).toHaveText('Renderer ready', { timeout: 45_000 });
 	await page.getByRole('button', { name: 'Save Benchmark' }).click();
 	const result = JSON.parse(await download(page, 'JSON'));
 	expect(result.runs[0]).toMatchObject({ engine: 'e4', profile: 'exact', artifactSha256: sha256(bytes), measurements: { fileBytes: bytes.length } });
+});
+
+test('legacy Capture observations remain available in Benchmark History', async ({ page }) => {
+	await page.goto('/historical/e2');
+	await page.getByLabel('Artifact').setInputFiles(file('legacy.json', Buffer.from(bytesFor('e2'))));
+	await page.getByRole('button', { name: 'Open model file' }).click();
+	await expect(page.locator('.run-bar')).toContainText('Renderer ready');
+	await page.getByRole('button', { name: 'Capture and save' }).click();
+	await expect(page.locator('.notice')).toContainText('Saved E2 observation');
+	await page.goto('/benchmark');
+	await page.getByLabel('Search model').fill('legacy.json');
+	await page.getByRole('button', { name: /· E2 · canonical/ }).click();
+	await expect(page.getByRole('article', { name: 'Saved benchmark' })).toContainText('No visual notes recorded.');
+	const data = JSON.parse(await download(page, 'JSON'));
+	expect(data.runs).toHaveLength(1);
+	expect(data.runs[0].screenshot).toMatch(/^data:image\/png;base64,/);
+	expect(data.runs[0].diagnostics.simpleBenchmark).toBeUndefined();
 });

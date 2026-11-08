@@ -25,6 +25,7 @@ const timingDefinitions = {
 	firstFrameFromLoadMs: 'Main-thread load request to first observed renderer frame.',
 	readyFromLoadMs: 'Main-thread load request to first frame after requested textures settle.',
 	producerWallClockMs: 'Attached producer receipt total_wall_clock_ms, in its own timing origin. See raw receipt and schema.',
+	producerStageMs: 'Observed producer receipt stage durations in milliseconds, using the attached schema. Missing stages are unavailable.',
 	frame: 'Renderer submission and counters, not GPU frame time or FPS.'
 };
 
@@ -57,6 +58,10 @@ export async function loadBenchmark(
 			: 'This BOMC file has no embedded profile to verify. Use the legacy Capture workspace to inspect it.');
 	}
 	const scene = model.preparedRuntimeScene;
+	const typedArrayBytes =
+		scene.meshes.reduce((sum, mesh) => sum + mesh.positions.byteLength + (mesh.normals?.byteLength ?? 0) + (mesh.uvs?.byteLength ?? 0), 0) +
+		scene.groups.reduce((sum, group) => sum + group.indices.byteLength + group.matrices.byteLength + (group.batchPositions?.byteLength ?? 0) + (group.batchNormals?.byteLength ?? 0) + (group.batchUvs?.byteLength ?? 0), 0) +
+		[...(scene.edgeSets ?? []), ...(scene.solidEdgeSets ?? [])].reduce((sum, edge) => sum + edge.positions.byteLength + edge.flags.byteLength + edge.matrices.byteLength, 0);
 	const build = __SIBAMBO_APP_BUILD__;
 	const provenance = admitted.provenance?.artifact.profile === profile ? admitted.provenance : null;
 	issue ??= admitted.evidenceIssue ?? (admitted.provenance && !provenance ? 'The selected profile does not match provenance.' : null);
@@ -83,8 +88,9 @@ export async function loadBenchmark(
 			entities: 'entities' in model.counts ? model.counts.entities : null,
 			geometryBuffers: scene.meshes.length, drawGroups: scene.groups.length,
 			drawInstances: scene.groups.reduce((sum, group) => sum + group.matrices.length / 16, 0),
-			triangles: e4?.diagnostics.triangles ?? scene.totalTriangles ?? null,
+			triangles: e4?.diagnostics.triangles ?? scene.totalTriangles ?? scene.groups.reduce((sum, group) => sum + group.indices.length / 3, 0),
 			materials: model.appearance.materials.length, textures: model.appearance.assets.length,
+			typedArrayBytes,
 			texturePayloadBytes: model.appearance.assets.reduce((sum, asset) => sum + asset.bytes.byteLength, 0),
 			sceneCount: model.scenes.length, clipPlaneCount: model.clipPlanes?.length ?? 0
 		},
@@ -121,7 +127,7 @@ type FileIdentity = { name: string; bytes: number; sha256: string };
 type SourceIdentity = Omit<FileIdentity, 'name'>;
 type PerformanceReceipt = FileIdentity & {
 	raw: string; schema: string | null; status: 'MATCHED' | 'NOT_RUN'; reason: string | null;
-	producerWallClockMs: number | null; source: SourceIdentity | null;
+	producerWallClockMs: number | null; producerStageMs: Record<string, number> | null; source: SourceIdentity | null;
 };
 export type ReviewNotes = { notes: string; role: string | null; experience: string | null; consentRecorded: boolean | null };
 export type SimpleEvidence = {
@@ -136,6 +142,10 @@ function record(value: unknown): Record<string, unknown> | null {
 function sourceIdentity(bytes: unknown, hash: unknown): SourceIdentity | null {
 	return typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0 && typeof hash === 'string' && hashPattern.test(hash)
 		? { bytes, sha256: hash.toLowerCase() } : null;
+}
+
+function milliseconds(value: unknown): number | null {
+	return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 export async function readPerformanceReceipt(file: File, run: BenchmarkRun): Promise<PerformanceReceipt> {
@@ -156,11 +166,17 @@ export async function readPerformanceReceipt(file: File, run: BenchmarkRun): Pro
 	const reason = !supported ? 'Unrecognized receipt schema. Raw JSON retained without extracting measurements.'
 		: !matches ? 'Receipt artifact or profile does not match the loaded model.'
 			: !validRun ? 'Receipt does not record a successful runtime export.' : null;
-	const duration = record(input.timings)?.total_wall_clock_ms;
+	const timings = record(input.timings);
+	const stageDurations = record(schema === 't8-runtime-capture-v1' ? timings?.stage_timings : timings?.stage_timings_ms);
+	const stages = Object.entries(stageDurations ?? {}).flatMap(([stage, value]) => {
+		const duration = milliseconds(schema === 't8-runtime-capture-v1' ? record(value)?.duration_ms : value);
+		return duration === null ? [] : [[stage, duration] as const];
+	});
 	return {
 		name: file.name, bytes: buffer.byteLength, sha256: await sha256(buffer), raw, schema, reason,
 		status: reason ? 'NOT_RUN' : 'MATCHED',
-		producerWallClockMs: !reason && typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : null,
+		producerWallClockMs: reason ? null : milliseconds(timings?.total_wall_clock_ms),
+		producerStageMs: reason || stages.length === 0 ? null : Object.fromEntries(stages),
 		source: reason ? null : sourceIdentity(input.source_model_bytes, input.source_model_sha256)
 	};
 }
