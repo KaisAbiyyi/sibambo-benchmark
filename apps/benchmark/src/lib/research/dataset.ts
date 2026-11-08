@@ -1,4 +1,5 @@
 import { VISUAL_CRITERIA, type BenchmarkRun, type ResearchDataset, type VisualEvaluation } from './types';
+import { isKnownProducerProfile, producerProfileForRun } from './producer-profile';
 
 const STORAGE_KEY = 'sibambo-research-dataset-v1';
 const DATASET_SCHEMA = 'sibambo-research-dataset-v1';
@@ -59,6 +60,9 @@ function validateRun(value: unknown): asserts value is BenchmarkRun {
 	if (run.loadAttemptId !== undefined) text(run.loadAttemptId, 'Run loadAttemptId');
 	if (!engines.has(String(run.engine))) throw new ResearchDatasetError('Run engine must be e1, e2, e3, or e4.');
 	text(run.modelId, 'Run modelId'); text(run.profile, 'Run profile'); text(run.fileName, 'Run fileName'); date(run.createdAt, 'Run createdAt');
+	if (run.producerProfile !== undefined && run.producerProfile !== 'UNKNOWN' && !isKnownProducerProfile(run.producerProfile)) {
+		throw new ResearchDatasetError('Run producerProfile must be exact, visual, research, or UNKNOWN.');
+	}
 	if (run.artifactSha256 !== null) hash(run.artifactSha256, 'Run artifactSha256');
 	const expectedEvidenceLevel = run.provenance === null ? 'file-only' : 'provenance-matched';
 	if (run.evidenceLevel !== undefined && run.evidenceLevel !== expectedEvidenceLevel) throw new ResearchDatasetError('Run evidenceLevel must agree with whether provenance is present.');
@@ -229,7 +233,9 @@ export function exportDatasetJson(dataset: ResearchDataset): string {
 
 function csvCell(value: unknown): string {
 	let input = value === null || value === undefined || value === '' ? 'N/A' : String(value);
-	if (/^[\s\u0000-\u001f]*[=+\-@]/.test(input)) input = `'${input}`;
+	// Only text can carry a spreadsheet formula. Finite numbers (including negative size deltas) stay machine-readable.
+	const numeric = typeof value === 'number' && Number.isFinite(value);
+	if (!numeric && /^[\s\u0000-\u001f]*[=+\-@]/.test(input)) input = `'${input}`;
 	return `"${input.replaceAll('"', '""')}"`;
 }
 
@@ -246,8 +252,9 @@ function numericPath(value: unknown, path: string[]): number | null {
 	return typeof current === 'number' && Number.isFinite(current) ? current : null;
 }
 
-export function exportRunsCsv(dataset: ResearchDataset): string {
+export function exportRunsCsv(dataset: ResearchDataset, extraColumns: ReadonlyArray<readonly [string, (run: BenchmarkRun) => unknown]> = []): string {
 	validateDataset(dataset);
+	const columns = [['producerProfile', producerProfileForRun] as const, ...extraColumns];
 	const metricKeys = ['fileBytes', 'sourceBytes', 'sizeRatio', 'admissionMs', 'fileReadMs', 'parseDecodeMs', 'adaptationMs', 'workerTotalMs', 'workerRoundTripMs', 'firstFrameFromLoadMs', 'readyFromLoadMs', 'faces', 'vertices', 'entities', 'geometryBuffers', 'drawGroups', 'instances', 'drawInstances', 'triangles', 'materials', 'textures', 'texturePayloadBytes', 'typedArrayBytes', 'heapBeforeBytes', 'totalGpuMemoryBytes', 'sceneCount', 'clipPlaneCount'];
 	const rendererKeys = ['renderCalls', 'submittedTriangles', 'rendererGeometryCount', 'rendererTextureCount', 'sceneMeshCount', 'sceneInstanceCount', 'sceneGeometryCount', 'sceneMaterialCount', 'sceneUniqueTriangleSlots', 'sceneInstancedMeshCount', 'sceneBatchedMeshCount', 'rendererInitializationMs', 'heapAfterBytes', 'rendererGpuMemoryBytes'];
 	const rendererPaths: Record<string, string[]> = {
@@ -258,7 +265,7 @@ export function exportRunsCsv(dataset: ResearchDataset): string {
 		rendererInitializationMs: ['renderer', 'initializationMs'], heapAfterBytes: ['resources', 'jsHeapBytes'], rendererGpuMemoryBytes: ['resources', 'totalGpuMemoryBytes']
 	};
 	const headers = ['runId', 'evidenceLevel', 'engine', 'modelId', 'modelSourceSha256', 'profile', 'fileName', 'artifactSha256', 'createdAt', 'status', 'consumerVersion', 'consumerCommitSha', 'consumerSourceTreeSha256', 'dirty', 'environment', ...metricKeys, 'firstFrameAfterBuildMs', 'firstFrameAtMs', 'readyAtMs', 'texturesSettledAfterBuildMs', 'rendererReady', ...rendererKeys, 'warnings', 'error'];
-	return toCsv(headers, dataset.runs.map((run) => [run.id, run.provenance === null ? 'file-only' : 'provenance-matched', run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error]));
+	return toCsv([...headers, ...columns.map(([name]) => name)], dataset.runs.map((run) => [run.id, run.provenance === null ? 'file-only' : 'provenance-matched', run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error, ...columns.map(([, value]) => value(run))]));
 }
 
 export function exportEvaluationsCsv(dataset: ResearchDataset): string {

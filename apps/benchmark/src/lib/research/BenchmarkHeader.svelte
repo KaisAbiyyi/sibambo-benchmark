@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import '$lib/research/platform.css';
-	let { current, historicalEngine = 'e1' }: { current: 'dataset' | 'capture' | 'historical'; historicalEngine?: 'e1' | 'e2' | 'e3' } = $props();
+	let { current, historicalEngine = 'e1' }: { current: 'dataset' | 'capture' | 'historical' | 'benchmark'; historicalEngine?: 'e1' | 'e2' | 'e3' } = $props();
 	const build = __SIBAMBO_APP_BUILD__ as typeof __SIBAMBO_APP_BUILD__ & {
 		workingTree?: {
 			buildInputModifiedPaths: string[];
@@ -11,7 +11,7 @@
 			generatedOutputPaths: string[];
 		};
 	};
-	const routeLabel = $derived(current === 'dataset' ? 'Dataset' : current === 'capture' ? 'E4 capture' : `${historicalEngine.toUpperCase()} capture`);
+	const routeLabel = $derived(current === 'benchmark' ? 'New benchmark' : current === 'dataset' ? 'Dataset' : current === 'capture' ? 'E4 capture' : `${historicalEngine.toUpperCase()} capture`);
 	let darkMode = $state(false);
 	let updateState = $state<'checking' | 'current' | 'newer' | 'unknown'>('checking');
 	let liveCommit = $state('');
@@ -93,6 +93,7 @@
 		<a href="https://sibambo-rooms.vercel.app/">Rooms</a>
 		<a href="https://sibambo-editor.vercel.app/">Editor</a>
 		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
+		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
 		<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
 		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
 	</nav>
@@ -104,6 +105,7 @@
 				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace</a>
 				<a href="https://sibambo-editor.vercel.app/">Editor workspace</a>
 				<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Benchmark dataset</a>
+				<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
 				<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
 				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical capture</a>
 				<details class="mobile-build-details">

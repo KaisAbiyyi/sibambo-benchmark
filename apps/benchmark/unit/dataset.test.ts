@@ -150,6 +150,18 @@ describe('research dataset persistence', () => {
 		expect(evaluations).toContain('higher is better');
 	});
 
+	test('CSV neutralizes text formulas but keeps negative numbers machine-readable', () => {
+		saveRun(run({ fileName: '-1+1', measurements: { sizeReductionBytes: -500, sizeReductionPercent: -12.5 } }));
+		const csv = exportRunsCsv(loadDataset(), [
+			['sizeReductionBytes', (item) => item.measurements.sizeReductionBytes],
+			['sizeReductionPercent', (item) => item.measurements.sizeReductionPercent]
+		]);
+		expect(csv).toContain('"-500"');
+		expect(csv).toContain('"-12.5"');
+		expect(csv).not.toContain("'-500");
+		expect(csv).toContain("\"'-1+1\"");
+	});
+
 	test('portable JSON labels file-only evidence and validates explicit labels against provenance', () => {
 		saveRun(run({ artifactSha256: 'a'.repeat(64) }));
 		const exported = JSON.parse(exportDatasetJson(loadDataset())) as ResearchDataset;
