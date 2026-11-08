@@ -19,7 +19,7 @@ Claim generation 2 · lock `benchmark-simple-ui` · analysis only. **No code fro
 ## What is and is not affected today
 
 * E2/E3 modern Exact/Visual: supported in PR #18 for the pinned synthetic Ruby-writer fixtures (focused tests pass). Native SketchUp-produced artifacts remain `NOT_RUN`.
-* E4 Exact/Visual **with material section v1**: loads (`BOMC invalid` is not raised); the focused Windows CI covers a synthetic BOMC 1.2 fixture and the local-only test covers the owner's v1 artifact.
+* E4 Exact/Visual **with material section v1**: loads (`BOMC invalid` is not raised); the focused Windows CI covers a synthetic BOMC 1.2 fixture and the local-only test covers the owner's v1 artifact (reported by the previous implementor on Windows; it is skipped in CI and in this cloud session, so it was not re-verified here).
 * E4 Exact/Visual **with material section v2** (the current producer output): **blocked** at the reader.
 
 Until the reader is integrated, `acceptance-matrix` reports `materialV2` as `NOT_RUN` for every E4 cell (it is `PASS` only when a run recorded `semanticMaterials.sectionVersion === 2`).
@@ -32,4 +32,4 @@ Until the reader is integrated, `acceptance-matrix` reports `materialV2` as `NOT
 | B | Owner-authorised **narrow port** on a new branch off PR #18: only the `packages/e4-import` part of `18056f9` (`bomc-loader.ts`, `types.ts`, `image-pixel-codec.ts`, `semantic-colorize.ts`, `package.json`, `bun.lock`), excluding viewer/app/tab-title changes. | Changes the root lockfile and adds WASM codecs; touches the image-codec file PR #10 also edits, so PR #10 would then conflict; duplicates work that exists on another branch. | Only with explicit owner authorisation and PR #10 owner coordination. |
 | C | Keep E4 v1-only; report v2 as `NOT_RUN` and accept v1 diagnostics only. | None; but real current Exact/Visual E4 cannot be accepted. | Default today. |
 
-Whichever option is chosen, afterwards: re-run the unchanged pinned E3 Ruby artifacts (they currently fail at the 1.0-only CleanPKG reader on `main`), then current E4 Exact and Visual with the same scene and camera, then the Windows protocol in `SIB-R1-SIMPLE-UI-01-windows-acceptance.md`.
+Whichever option is chosen, afterwards: re-run the unchanged pinned E3 Ruby artifacts (the previous implementor reported that they failed at `main`'s 1.0-only CleanPKG reader; PR #18's modern adapter is what lets its synthetic fixtures load), then current E4 Exact and Visual with the same scene and camera, then the Windows protocol in `SIB-R1-SIMPLE-UI-01-windows-acceptance.md`.
