@@ -57,7 +57,7 @@ Verified here: files produced by these commands decode with `@gltf-transform/cor
 
 ## Determinism
 
-The synthetic fixture uses only IEEE-754 correctly rounded operations and an uncompressed zlib stream, so it is **bit-identical on Bun (JavaScriptCore) and Node (V8)**; a test pins its Standard hash. The `copy`/`meshopt`/`draco` outputs are byte-identical across two independent runs on one machine (tested). Cross-OS equality of the derivative hashes is *reported* by CI (the last workflow step prints them for Ubuntu and Windows) but is not asserted.
+The synthetic fixture uses only IEEE-754 correctly rounded operations and an uncompressed zlib stream, so it is **bit-identical on Bun (JavaScriptCore) and Node (V8)**; a test pins its Standard hash. The `copy`/`meshopt`/`draco` outputs are byte-identical across two independent runs on one machine (tested). Cross-OS equality is *reported* by CI (the last workflow step prints the hashes for Ubuntu and Windows) but is not asserted by a test. Observed once, in [run 42494182540](https://github.com/KaisAbiyyi/sibambo-benchmark/actions/runs/42494182540) and in the cloud development sandbox: all three environments produced identical derivative bytes (`copy` `9fe27229…a048` 8760 B, Meshopt `8ea306bc…a89b` 5060 B, Draco `252e2bf5…0cfa` 2896 B). That is one observation with one pinned toolchain on one fixture, not a guarantee for other models or toolchain versions.
 
 ## Texture handling
 
