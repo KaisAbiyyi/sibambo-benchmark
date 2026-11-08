@@ -171,7 +171,9 @@ function milliseconds(value: unknown): number | null {
 export async function readPerformanceReceipt(file: File, run: BenchmarkRun): Promise<PerformanceReceipt> {
 	if (file.size <= 0 || file.size > MAX_PERFORMANCE_BYTES) throw new Error('Performance JSON is empty or exceeds 1 MiB.');
 	const buffer = await file.arrayBuffer();
-	const raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+	let raw: string;
+	try { raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer); }
+	catch { throw new Error('Performance evidence must be valid UTF-8 JSON.'); }
 	let input: Record<string, unknown> | null;
 	try { input = record(JSON.parse(raw.replace(/^\uFEFF/, ''))); }
 	catch { throw new Error('Performance evidence must be valid JSON.'); }

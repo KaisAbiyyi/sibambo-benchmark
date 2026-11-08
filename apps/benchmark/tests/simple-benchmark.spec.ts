@@ -330,3 +330,24 @@ test('a second model and an evolution switch clear attachments and review fields
 	await expect(page.getByLabel('Model artifact')).toHaveValue('');
 	await expectCleared();
 });
+
+test('clearing the artifact picker discards that model\'s evidence and keeps later evidence-first entry possible', async ({ page }) => {
+	await page.goto('/benchmark');
+	const bytes = Buffer.from(makeTinyBomc12());
+	await upload(page, 'first-model.bomc', bytes);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await page.getByLabel('Original SKP (optional)').setInputFiles(file('first.skp', Buffer.from('original evidence')));
+	await page.getByLabel('performance.json (optional)').setInputFiles(file('first-performance.json', Buffer.from('{"receipt":"first"}')));
+	await page.getByLabel(notesLabel).fill('Notes for the first model');
+	await page.getByLabel('Model artifact').setInputFiles([]);
+	for (const name of ['Original SKP (optional)', 'performance.json (optional)', notesLabel]) await expect(page.getByLabel(name)).toHaveValue('');
+	await page.getByLabel(notesLabel).fill('Notes written before choosing the next model');
+	await upload(page, 'second-model.bomc', bytes);
+	await expect(page.getByLabel(notesLabel)).toHaveValue('Notes written before choosing the next model');
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+	const data = JSON.parse(await download(page, 'JSON'));
+	expect(data.runs).toHaveLength(1);
+	expect(data.runs[0].diagnostics.simpleBenchmark).toMatchObject({ original: null, performance: null, review: { notes: 'Notes written before choosing the next model' } });
+});

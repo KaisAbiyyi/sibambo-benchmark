@@ -6,6 +6,7 @@ on:
       - 'apps/benchmark/**'
       - 'packages/**'
       - 'tooling/test-fixtures/**'
+      - 'tooling/research/acceptance-matrix*'
       - '.github/workflows/sib-r1-simple-ui.yml'
       - 'bun.lock'
       - 'package.json'
@@ -38,6 +39,7 @@ jobs:
       - run: bun test ./unit
         working-directory: apps/benchmark
       - run: bun test packages/provenance/src/index.test.ts
+      - run: bun test tooling/research/acceptance-matrix.test.ts
       - run: bunx playwright install chromium
       - run: bunx playwright test tests/simple-benchmark.spec.ts
         working-directory: apps/benchmark

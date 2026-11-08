@@ -233,7 +233,9 @@ export function exportDatasetJson(dataset: ResearchDataset): string {
 
 function csvCell(value: unknown): string {
 	let input = value === null || value === undefined || value === '' ? 'N/A' : String(value);
-	if (/^[\s\u0000-\u001f]*[=+\-@]/.test(input)) input = `'${input}`;
+	// Only text can carry a spreadsheet formula. Finite numbers (including negative size deltas) stay machine-readable.
+	const numeric = typeof value === 'number' && Number.isFinite(value);
+	if (!numeric && /^[\s\u0000-\u001f]*[=+\-@]/.test(input)) input = `'${input}`;
 	return `"${input.replaceAll('"', '""')}"`;
 }
 
