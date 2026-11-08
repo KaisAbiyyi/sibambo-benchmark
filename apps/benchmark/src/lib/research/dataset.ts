@@ -246,7 +246,7 @@ function numericPath(value: unknown, path: string[]): number | null {
 	return typeof current === 'number' && Number.isFinite(current) ? current : null;
 }
 
-export function exportRunsCsv(dataset: ResearchDataset): string {
+export function exportRunsCsv(dataset: ResearchDataset, extraColumns: ReadonlyArray<readonly [string, (run: BenchmarkRun) => unknown]> = []): string {
 	validateDataset(dataset);
 	const metricKeys = ['fileBytes', 'sourceBytes', 'sizeRatio', 'admissionMs', 'fileReadMs', 'parseDecodeMs', 'adaptationMs', 'workerTotalMs', 'workerRoundTripMs', 'firstFrameFromLoadMs', 'readyFromLoadMs', 'faces', 'vertices', 'entities', 'geometryBuffers', 'drawGroups', 'instances', 'drawInstances', 'triangles', 'materials', 'textures', 'texturePayloadBytes', 'typedArrayBytes', 'heapBeforeBytes', 'totalGpuMemoryBytes', 'sceneCount', 'clipPlaneCount'];
 	const rendererKeys = ['renderCalls', 'submittedTriangles', 'rendererGeometryCount', 'rendererTextureCount', 'sceneMeshCount', 'sceneInstanceCount', 'sceneGeometryCount', 'sceneMaterialCount', 'sceneUniqueTriangleSlots', 'sceneInstancedMeshCount', 'sceneBatchedMeshCount', 'rendererInitializationMs', 'heapAfterBytes', 'rendererGpuMemoryBytes'];
@@ -258,7 +258,7 @@ export function exportRunsCsv(dataset: ResearchDataset): string {
 		rendererInitializationMs: ['renderer', 'initializationMs'], heapAfterBytes: ['resources', 'jsHeapBytes'], rendererGpuMemoryBytes: ['resources', 'totalGpuMemoryBytes']
 	};
 	const headers = ['runId', 'evidenceLevel', 'engine', 'modelId', 'modelSourceSha256', 'profile', 'fileName', 'artifactSha256', 'createdAt', 'status', 'consumerVersion', 'consumerCommitSha', 'consumerSourceTreeSha256', 'dirty', 'environment', ...metricKeys, 'firstFrameAfterBuildMs', 'firstFrameAtMs', 'readyAtMs', 'texturesSettledAfterBuildMs', 'rendererReady', ...rendererKeys, 'warnings', 'error'];
-	return toCsv(headers, dataset.runs.map((run) => [run.id, run.provenance === null ? 'file-only' : 'provenance-matched', run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error]));
+	return toCsv([...headers, ...extraColumns.map(([name]) => name)], dataset.runs.map((run) => [run.id, run.provenance === null ? 'file-only' : 'provenance-matched', run.engine, run.modelId, run.provenance?.model.sourceSha256 ?? null, run.profile, run.fileName, run.artifactSha256, run.createdAt, run.status, run.consumer.version, run.consumer.commitSha, run.consumer.sourceTreeSha256, run.consumer.dirty, JSON.stringify(run.environment), ...metricKeys.map((key) => run.measurements[key] ?? null), run.renderer?.firstFrameAfterBuildMs ?? null, run.renderer?.firstFrameAtMs ?? null, run.renderer?.readyAtMs ?? null, run.renderer?.texturesSettledAfterBuildMs ?? null, run.renderer?.ready ?? null, ...rendererKeys.map((key) => numericPath(run.renderer, rendererPaths[key])), run.warnings.join(' | '), run.error, ...extraColumns.map(([, value]) => value(run))]));
 }
 
 export function exportEvaluationsCsv(dataset: ResearchDataset): string {

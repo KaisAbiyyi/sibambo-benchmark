@@ -1,0 +1,145 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
+import { expect, test, type Page } from '@playwright/test';
+import { E4_PROVENANCE_POLICY_V1 } from '@sibambo/provenance/policies/e4-v1';
+import { makeTinyBomc12 } from '../../../tooling/test-fixtures/tiny-bomc';
+import { bytesFor } from '../unit/helpers/research-fixtures';
+
+const sha256 = (buffer: Buffer) => createHash('sha256').update(buffer).digest('hex');
+const file = (name: string, buffer: Buffer) => ({ name, mimeType: 'application/octet-stream', buffer });
+const notesLabel = 'Visual Notes / Architect Review';
+
+async function upload(page: Page, name: string, bytes: Buffer) {
+	await page.getByLabel('Model artifact').setInputFiles(file(name, bytes));
+	await page.getByRole('button', { name: 'Load model' }).click();
+}
+
+async function download(page: Page, format: 'JSON' | 'CSV') {
+	const pending = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Export ' + format }).click();
+	const result = await pending;
+	return readFile((await result.path())!, 'utf8');
+}
+
+for (const engine of ['e2', 'e3'] as const) {
+	test(engine + ' uses its own loader and saves file-only history', async ({ page }) => {
+		await page.goto('/benchmark');
+		await page.getByLabel('Evolution', { exact: true }).selectOption(engine);
+		const profile = engine === 'e2' ? 'canonical' : 'cleanpkg';
+		await expect(page.getByLabel('Format / profile')).toHaveValue(profile);
+		await expect(page.getByLabel('Format / profile').locator('option')).toHaveCount(1);
+		const bytes = Buffer.from(bytesFor(engine));
+		await upload(page, engine === 'e2' ? 'canonical.json.gz' : 'clean.cleanpkg', engine === 'e2' ? gzipSync(bytes) : bytes);
+		await expect(page.getByRole('status')).toHaveText('Renderer ready');
+		await page.getByLabel(notesLabel).fill('Historical observation');
+		await page.getByRole('button', { name: 'Save Benchmark' }).click();
+		const result = JSON.parse(await download(page, 'JSON'));
+		expect(result.runs).toHaveLength(1);
+		expect(result.runs[0]).toMatchObject({
+			engine, profile, evidenceLevel: 'file-only',
+			measurements: { workerTotalMs: null, producerWallClockMs: null, sizeReductionPercent: null, firstFrameFromLoadMs: expect.any(Number) },
+			diagnostics: { simpleBenchmark: { version: 1, performance: null, review: { notes: 'Historical observation' } } }
+		});
+	});
+}
+
+test('E4 saves verified size and raw performance evidence and round-trips through history', async ({ page, browser }) => {
+	test.setTimeout(60_000);
+	const artifact = Buffer.from(makeTinyBomc12());
+	const original = Buffer.alloc(artifact.length * 2, 13);
+	const provenance = {
+		schema: 'sibambo-research-provenance-v1', engine: 'e4',
+		artifact: { sha256: sha256(artifact), bytes: artifact.length, format: 'bomc-1.2', profile: 'exact' },
+		producer: { label: 'Synthetic', sourceTreeSha256: E4_PROVENANCE_POLICY_V1.producer.sourceTreeSha256![0] },
+		model: { id: 'Benchmark test model', sourceBytes: original.length, sourceSha256: sha256(original) },
+		capture: { id: 'test-capture', exportedAt: '2026-11-08T00:00:00Z', evidence: 'Synthetic browser fixture', method: 'operator-attested' }
+	};
+	const receipt = '\uFEFF' + JSON.stringify({
+		schema_version: 't8-runtime-capture-v1', profile: 'exact', actual_bomc_profile: 'exact',
+		bomc_sha256: sha256(artifact), bomc_bytes: artifact.length, source_model_bytes: original.length, source_model_sha256: sha256(original),
+		export_status: 'success', real_runtime_evidence: true, timings: { total_wall_clock_ms: 125, stage_timings: {} }
+	}, null, 2) + '\r\n';
+	await page.goto('/');
+	await page.getByRole('link', { name: 'New benchmark' }).first().click();
+	await page.getByLabel('Provenance sidecar (optional)').setInputFiles(file('provenance.json', Buffer.from(JSON.stringify(provenance))));
+	await upload(page, 'exact.bomc', artifact);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await page.getByLabel('Original SKP (optional)').setInputFiles(file('source.skp', original));
+	await page.getByLabel('performance.json (optional)').setInputFiles(file('performance.json', Buffer.from(receipt)));
+	await page.getByLabel(notesLabel).fill('=Architect review\nSecond line');
+	await page.getByRole('button', { name: 'Save Benchmark' }).dblclick();
+	await expect(page.getByRole('status')).toHaveText('Benchmark saved on this browser.');
+	await expect(page.getByRole('button', { name: 'Save Benchmark' })).toBeDisabled();
+	const raw = await download(page, 'JSON');
+	const data = JSON.parse(raw);
+	expect(data.runs).toHaveLength(1);
+	expect(data.runs[0]).toMatchObject({
+		artifactSha256: sha256(artifact), evidenceLevel: 'provenance-matched',
+		measurements: { sizeReductionPercent: 50, sizeReductionBytes: artifact.length, producerWallClockMs: 125, totalGpuMemoryBytes: null },
+		diagnostics: { fidelity: 'NOT_RUN', simpleBenchmark: {
+			sourceBinding: 'provenance', original: { sha256: sha256(original) },
+			performance: { raw: receipt, sha256: sha256(Buffer.from(receipt)), status: 'MATCHED' }
+		} }
+	});
+	const csv = await download(page, 'CSV');
+	expect(csv).toContain('"sizeReductionPercent"');
+	expect(csv).toContain("'=Architect review\nSecond line");
+	await page.reload();
+	await page.getByLabel('Search model').fill('missing');
+	await expect(page.getByText('No saved runs match these filters.')).toBeVisible();
+	await page.getByLabel('Search model').fill('Benchmark test');
+	await page.getByLabel('Filter evolution').selectOption('e4');
+	await page.getByLabel('Filter profile').selectOption('exact');
+	await page.getByRole('button', { name: /Benchmark test model · E4/ }).click();
+	await expect(page.getByRole('article', { name: 'Saved benchmark' })).toContainText('Architect review');
+	const other = await browser.newContext();
+	try {
+		const fresh = await other.newPage();
+		await fresh.goto('/benchmark');
+		await expect(fresh.getByText('No saved runs match these filters.')).toBeVisible();
+		for (let i = 0; i < 2; i++) await fresh.getByLabel('Import dataset JSON').setInputFiles(file('dataset.json', Buffer.from(raw)));
+		await expect(fresh.getByRole('button', { name: /Benchmark test model · E4/ })).toHaveCount(1);
+		expect(JSON.parse(await download(fresh, 'JSON')).runs).toEqual(data.runs);
+	} finally { await other.close(); }
+});
+
+test('rejects the wrong format and BOMC profile, and keeps unmatched evidence unqualified', async ({ page }) => {
+	await page.goto('/benchmark');
+	const artifact = Buffer.from(makeTinyBomc12());
+	await upload(page, 'wrong.bomc', Buffer.from('{}'));
+	await expect(page.getByRole('alert')).toContainText('BOMC 1.2 only');
+	await page.getByLabel('Format / profile').selectOption('visual');
+	await upload(page, 'exact.bomc', artifact);
+	await expect(page.getByRole('alert')).toContainText('embedded BOMC profile');
+	await page.getByLabel('Format / profile').selectOption('exact');
+	await page.getByLabel('Provenance sidecar (optional)').setInputFiles(file('bad.json', Buffer.from('{')));
+	await upload(page, 'exact.bomc', artifact);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready');
+	await expect(page.getByText(/Provenance sidecar not matched/)).toBeVisible();
+	await page.getByLabel('Original SKP (optional)').setInputFiles(file('source.skp', Buffer.from('not a bound source')));
+	await page.getByLabel('performance.json (optional)').setInputFiles(file('performance.json', Buffer.from('{')));
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	await expect(page.getByRole('alert')).toContainText('valid JSON');
+	const unrelated = JSON.stringify({ schema_version: 'adaptive-preview-runtime-v1', timings: { total_wall_clock_ms: 1 } });
+	await page.getByLabel('performance.json (optional)').setInputFiles(file('performance.json', Buffer.from(unrelated)));
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	const result = JSON.parse(await download(page, 'JSON'));
+	expect(result.runs[0]).toMatchObject({
+		evidenceLevel: 'file-only', provenance: null,
+		measurements: { sizeReductionPercent: null, producerWallClockMs: null },
+		diagnostics: { simpleBenchmark: { sourceBinding: 'NOT_RUN', performance: { raw: unrelated, status: 'NOT_RUN' } } }
+	});
+});
+
+test('opens a local exporter-produced E4 Exact artifact', async ({ page }) => {
+	const path = process.env.SIBAMBO_BENCHMARK_REAL_E4;
+	test.skip(!path, 'Set SIBAMBO_BENCHMARK_REAL_E4 to a local Exact BOMC export.');
+	const bytes = await readFile(path!);
+	await page.goto('/benchmark');
+	await upload(page, 'local-export.bomc', bytes);
+	await expect(page.getByRole('status')).toHaveText('Renderer ready', { timeout: 45_000 });
+	await page.getByRole('button', { name: 'Save Benchmark' }).click();
+	const result = JSON.parse(await download(page, 'JSON'));
+	expect(result.runs[0]).toMatchObject({ engine: 'e4', profile: 'exact', artifactSha256: sha256(bytes), measurements: { fileBytes: bytes.length } });
+});
