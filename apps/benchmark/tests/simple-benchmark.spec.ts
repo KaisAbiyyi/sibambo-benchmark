@@ -274,6 +274,8 @@ test('opens a local exporter-produced E4 Exact artifact', async ({ page }) => {
 
 test('legacy Capture observations remain available in Benchmark History', async ({ page }) => {
 	await page.goto('/historical/e2');
+	// The header sets the theme on mount. setInputFiles can otherwise run before the legacy handlers attach.
+	await expect(page.locator('html')).toHaveAttribute('data-theme', /^(light|dark)$/);
 	await page.getByLabel('Artifact').setInputFiles(file('legacy.json', Buffer.from(bytesFor('e2'))));
 	await page.getByRole('button', { name: 'Open model file' }).click();
 	await expect(page.locator('.run-bar')).toContainText('Renderer ready');
