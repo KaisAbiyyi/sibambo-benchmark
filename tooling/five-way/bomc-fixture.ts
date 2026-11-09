@@ -3,7 +3,7 @@ import { crc32 } from '../../packages/e4-import/src/container';
 import { BOMC_MAGIC, BOMC_SECTION } from '../../packages/e4-import/src/types';
 type Section = { type: number; bytes: Uint8Array; count: number };
 
-export function buildBomc(profile: 1 | 2) {
+export function buildBomc(profile: 1 | 2 | 3) {
 	const strings = stringSection(['model', 'tiny.bomc']);
 	const positions = positionBlock(packF32([0, 0, 0, 2, 0, 0, 0, 2, 0]));
 	const topology = concat(Uint8Array.of(1, 0, 0, 0), packU32([3, 3, 3, 3]), varuint(0), varuint(2), varuint(2), varuint(0), varuint(2), varuint(2));

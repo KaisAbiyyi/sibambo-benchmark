@@ -24,7 +24,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: tooling/glb-baselines
-      - run: bun tooling/glb-baselines/src/web-demo.ts
+      - run: bun tooling/five-way/generate.ts
       - run: bun run check
       - run: bun test apps/benchmark/unit/five-way.test.ts
       - run: bun test packages
