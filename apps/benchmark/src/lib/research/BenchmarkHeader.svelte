@@ -93,6 +93,7 @@
 		<a href="https://sibambo-rooms.vercel.app/">Rooms</a>
 		<a href="https://sibambo-editor.vercel.app/">Editor</a>
 		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
+		<a href="/five-way">Five-way research</a>
 		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
 		<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
 		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
@@ -105,7 +106,8 @@
 				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace</a>
 				<a href="https://sibambo-editor.vercel.app/">Editor workspace</a>
 				<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Benchmark dataset</a>
-				<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
+				<a href="/five-way">Five-way research</a>
+		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
 				<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
 				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical capture</a>
 				<details class="mobile-build-details">

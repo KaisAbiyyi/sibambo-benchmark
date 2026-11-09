@@ -1,5 +1,7 @@
-import { SHA256_PATTERN } from './hash';
-import { DRACO_EXTENSION, MESHOPT_EXTENSION } from './glb';
+// Browser-safe contract: keep runtime hashing and GLB IO outside this validator.
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const DRACO_EXTENSION = 'KHR_draco_mesh_compression';
+const MESHOPT_EXTENSION = 'EXT_meshopt_compression';
 
 export const MANIFEST_SCHEMA = 'sibambo-glb-baselines-manifest-v1';
 export const CONDITION_IDS = ['glb-standard', 'glb-meshopt', 'glb-draco', 'bomc-exact', 'bomc-visual'] as const;

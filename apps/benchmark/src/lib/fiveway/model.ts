@@ -1,0 +1,23 @@
+import { CONDITION_IDS, validateManifest, type ConditionId, type Manifest } from '../../../../../tooling/glb-baselines/src/manifest';
+export { CONDITION_IDS, validateManifest };
+export type { ConditionId, Manifest };
+export type Binding = { sha256: string; sourceSha256: string; parentSha256: string; producer: string; version: string; options: string };
+export type Entry = { id: ConditionId; name: string; bytes: number; sha256: string; binding: Binding; issues: string[] };
+export type Trial = { id: string; family: string; dataset: string; variant: ConditionId; order: number; mode: string; status: 'PASS'|'FAIL'|'NOT_RUN'; reason: string|null; firstMeaningfulFrameMs: number|null; fullyReadyMs: number|null; pipeline: string; synthetic: boolean; createdAt: string; camera: unknown; runtime: unknown; artifact: Entry|null; review: { reviewer: string; notes: string; rating: number|null }; semantics: 'NOT_RUN' };
+export const blankBinding = (): Binding => ({ sha256:'', sourceSha256:'', parentSha256:'', producer:'', version:'', options:'' });
+export async function hash(data: ArrayBuffer) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(x=>x.toString(16).padStart(2,'0')).join(''); }
+export function bindingIssues(id: ConditionId, actual: string, binding: Binding, source: string, standard: string) {
+ const issues: string[] = [];
+ if (!/^[a-f0-9]{64}$/.test(source)) issues.push('Source SHA missing or invalid');
+ if (binding.sourceSha256 !== source) issues.push('Source SHA mismatch');
+ if (binding.sha256 !== actual) issues.push('Artifact SHA mismatch or missing expected hash');
+ if (!binding.producer.trim() || !binding.version.trim()) issues.push('Producer/exporter version missing');
+ try { const options = JSON.parse(binding.options); if (!options || Array.isArray(options) || typeof options !== 'object') throw Error(); } catch { issues.push('Options must be a JSON object'); }
+ if ((id==='glb-meshopt'||id==='glb-draco') && (!standard || binding.parentSha256!==standard)) issues.push('Derivative parent must match selected Standard GLB SHA');
+ return issues;
+}
+export function csv(trials: Trial[]) {
+ const keys = ['id','family','dataset','variant','order','mode','status','reason','firstMeaningfulFrameMs','fullyReadyMs','pipeline','synthetic','createdAt','camera','runtime','artifact','review','semantics'] as const;
+ const cell = (v: unknown) => { let s = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? ''); if (/^[=+@\-\t\r]/.test(s) && typeof v !== 'number') s="'"+s; return '"'+s.replaceAll('"','""')+'"'; };
+ return [keys.join(','),...trials.map(row=>keys.map(k=>cell(row[k])).join(','))].join('\r\n');
+}
