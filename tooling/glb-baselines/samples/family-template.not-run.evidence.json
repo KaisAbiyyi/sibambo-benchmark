@@ -1,0 +1,305 @@
+{
+  "schema": "sibambo-glb-baselines-evidence-v1",
+  "manifestSha256": "d4ef74b79ce03508e6a2e7a97b319ae30d3076c4d1f36f23484cc9a338be0b8b",
+  "corpusId": "sibambo-research-01-five-way",
+  "provisional": true,
+  "summary": {
+    "families": 1,
+    "qualifiedFiveWay": 0,
+    "conditionStatus": {
+      "PASS": 0,
+      "FAIL": 0,
+      "NOT_RUN": 5
+    },
+    "gateStatus": {
+      "size": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "decodedGeometry": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "loading": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "rendering": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "analyticalPreservation": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      },
+      "architectReview": {
+        "PASS": 0,
+        "FAIL": 0,
+        "NOT_RUN": 5
+      }
+    }
+  },
+  "families": [
+    {
+      "familyId": "family-template",
+      "modelLabel": "TEMPLATE: replace with a model label that contains no private client information",
+      "permission": "NOT_RUN",
+      "source": "NOT_RUN",
+      "scene": "NOT_RUN",
+      "fiveWay": {
+        "status": "NOT_RUN",
+        "reason": "Source SKP identity and controlled scene must both be PASS.",
+        "passConditions": 0,
+        "missing": [
+          "glb-standard",
+          "glb-meshopt",
+          "glb-draco",
+          "bomc-exact",
+          "bomc-visual"
+        ]
+      }
+    }
+  ],
+  "rows": [
+    {
+      "familyId": "family-template",
+      "condition": "glb-standard",
+      "format": "glb",
+      "profile": "standard",
+      "status": "NOT_RUN",
+      "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+        "decodedGeometry": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+        "loading": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+        "rendering": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+        "analyticalPreservation": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+        "architectReview": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "family-template",
+      "condition": "glb-meshopt",
+      "format": "glb",
+      "profile": "standard",
+      "status": "NOT_RUN",
+      "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "decodedGeometry": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "loading": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "rendering": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "analyticalPreservation": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "architectReview": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "family-template",
+      "condition": "glb-draco",
+      "format": "glb",
+      "profile": "standard",
+      "status": "NOT_RUN",
+      "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "decodedGeometry": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "loading": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "rendering": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "analyticalPreservation": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+        "architectReview": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "family-template",
+      "condition": "bomc-exact",
+      "format": "bomc-1.2",
+      "profile": "exact",
+      "status": "NOT_RUN",
+      "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+        "decodedGeometry": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+        "loading": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+        "rendering": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+        "analyticalPreservation": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+        "architectReview": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    },
+    {
+      "familyId": "family-template",
+      "condition": "bomc-visual",
+      "format": "bomc-1.2",
+      "profile": "visual",
+      "status": "NOT_RUN",
+      "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+      "fileName": null,
+      "bytes": null,
+      "sha256": null,
+      "ratioToStandard": null,
+      "ratioToSourceSkp": null,
+      "extensionsObserved": null,
+      "effectiveOperations": null,
+      "gates": {
+        "size": "NOT_RUN",
+        "decodedGeometry": "NOT_RUN",
+        "loading": "NOT_RUN",
+        "rendering": "NOT_RUN",
+        "analyticalPreservation": "NOT_RUN",
+        "architectReview": "NOT_RUN"
+      },
+      "gateReasons": {
+        "size": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+        "decodedGeometry": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+        "loading": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+        "rendering": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+        "analyticalPreservation": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+        "architectReview": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+      },
+      "loading": {
+        "coldTrials": 0,
+        "warmTrials": 0,
+        "meetsMinimumTrials": false,
+        "cold": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        },
+        "warm": {
+          "firstMeaningfulFrameMs": null,
+          "fullyReadyMs": null
+        }
+      },
+      "fileCheck": "NOT_RUN",
+      "fileCheckReason": "Files were not checked.",
+      "fiveWayStatus": "NOT_RUN"
+    }
+  ]
+}

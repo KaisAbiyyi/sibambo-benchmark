@@ -1,0 +1,645 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KaisAbiyyi/sibambo-benchmark/tooling/glb-baselines/schema/corpus-manifest.v1.schema.json",
+  "title": "Sibambo five-way GLB / BOMC corpus manifest v1",
+  "$defs": {
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "NOT_RUN"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "mode",
+              "order",
+              "firstMeaningfulFrameMs",
+              "fullyReadyMs"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "cold",
+                  "warm"
+                ]
+              },
+              "order": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "firstMeaningfulFrameMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "fullyReadyMs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          },
+          "description": "PASS requires at least 5 cold and 5 warm trials (validator rule)."
+        },
+        "measurements": {
+          "type": "object"
+        }
+      }
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "reason",
+        "format",
+        "profile",
+        "artifact",
+        "sourceSha256",
+        "producer",
+        "lineage",
+        "compression",
+        "texture",
+        "gates"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "NOT_RUN"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "format": {
+          "enum": [
+            "glb",
+            "bomc-1.2"
+          ]
+        },
+        "profile": {
+          "enum": [
+            "standard",
+            "exact",
+            "visual"
+          ]
+        },
+        "artifact": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "fileName",
+                "sha256",
+                "bytes"
+              ],
+              "properties": {
+                "fileName": {
+                  "type": "string",
+                  "pattern": "^(?!.*\\.\\.)[A-Za-z0-9._ -]+(?:/[A-Za-z0-9._ -]+)*$"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceSha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "producer": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "version",
+                "recipeId",
+                "options",
+                "environment"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "recipeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "options": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "environment": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineage": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "parentCondition",
+                "parentSha256"
+              ],
+              "properties": {
+                "parentCondition": {
+                  "const": "glb-standard"
+                },
+                "parentSha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "compression": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "recipeId",
+                "tool",
+                "version",
+                "command",
+                "args",
+                "effectiveOperations",
+                "extensionsObserved"
+              ],
+              "properties": {
+                "recipeId": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "command": {
+                  "enum": [
+                    "meshopt",
+                    "draco"
+                  ]
+                },
+                "args": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "effectiveOperations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1
+                },
+                "extensionsObserved": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "texture": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "processing",
+                "note"
+              ],
+              "properties": {
+                "processing": {
+                  "enum": [
+                    "none",
+                    "recompressed",
+                    "resized",
+                    "other"
+                  ]
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gates": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "size",
+            "decodedGeometry",
+            "loading",
+            "rendering",
+            "analyticalPreservation",
+            "architectReview"
+          ],
+          "properties": {
+            "size": {
+              "$ref": "#/$defs/gate"
+            },
+            "decodedGeometry": {
+              "$ref": "#/$defs/gate"
+            },
+            "loading": {
+              "$ref": "#/$defs/gate"
+            },
+            "rendering": {
+              "$ref": "#/$defs/gate"
+            },
+            "analyticalPreservation": {
+              "$ref": "#/$defs/gate"
+            },
+            "architectReview": {
+              "$ref": "#/$defs/gate"
+            }
+          }
+        }
+      }
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "corpus",
+    "exportRecipes",
+    "conversionRecipes",
+    "families"
+  ],
+  "properties": {
+    "schema": {
+      "const": "sibambo-glb-baselines-manifest-v1"
+    },
+    "corpus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "createdAt",
+        "provisional",
+        "note"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$"
+        },
+        "provisional": {
+          "const": true
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "exportRecipes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exporter",
+          "version",
+          "options"
+        ],
+        "properties": {
+          "exporter": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "minProperties": 1
+          }
+        }
+      }
+    },
+    "conversionRecipes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "version",
+          "command",
+          "args",
+          "effectiveOperations"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "command": {
+            "enum": [
+              "meshopt",
+              "draco",
+              "copy"
+            ]
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "effectiveOperations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "families": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "familyId",
+          "modelLabel",
+          "permission",
+          "source",
+          "scene",
+          "conditions"
+        ],
+        "properties": {
+          "familyId": {
+            "type": "string"
+          },
+          "modelLabel": {
+            "type": "string"
+          },
+          "permission": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "note"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "public-synthetic",
+                  "owner-permitted",
+                  "private-not-shared",
+                  "NOT_RUN"
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "source": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason",
+              "skp"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "NOT_RUN"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "skp": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "fileName",
+                      "sha256",
+                      "bytes",
+                      "sketchupVersion"
+                    ],
+                    "properties": {
+                      "fileName": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "sketchupVersion": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "scene": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "reason",
+              "sceneId",
+              "camera",
+              "viewport",
+              "lighting"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "PASS",
+                  "FAIL",
+                  "NOT_RUN"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sceneId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "camera": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "viewport": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "lighting": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "conditions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "glb-standard",
+              "glb-meshopt",
+              "glb-draco",
+              "bomc-exact",
+              "bomc-visual"
+            ],
+            "properties": {
+              "glb-standard": {
+                "$ref": "#/$defs/condition"
+              },
+              "glb-meshopt": {
+                "$ref": "#/$defs/condition"
+              },
+              "glb-draco": {
+                "$ref": "#/$defs/condition"
+              },
+              "bomc-exact": {
+                "$ref": "#/$defs/condition"
+              },
+              "bomc-visual": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
