@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('mobile Benchmark navigation, dataset shortcuts, and import controls stay reachable', async ({ page }) => {
 	for (const width of [320, 390, 430]) {
 		await page.setViewportSize({ width, height: 844 });
-		for (const route of ['/', '/capture', '/historical/e2']) {
+		for (const route of ['/benchmark', '/dataset', '/capture', '/historical/e2']) {
 			await page.goto(route);
 			const navigation = page.getByRole('navigation', { name: 'Benchmark mobile navigation' });
 			await expect(navigation).toBeVisible();
@@ -14,8 +14,10 @@ test('mobile Benchmark navigation, dataset shortcuts, and import controls stay r
 			await appsSummary.click();
 			await expect(appsMenu.getByRole('link', { name: 'Rooms workspace' })).toBeVisible();
 			await expect(appsMenu.getByRole('link', { name: 'Editor workspace' })).toBeVisible();
+			// Research tools stay one tap away in the menu; the bar itself only carries the two primary destinations.
+			for (const label of ['Five-way study', 'E4 capture']) await expect(appsMenu.getByRole('link', { name: label })).toBeVisible();
 			await appsSummary.click();
-			for (const label of ['Dataset', 'Capture', 'Historical']) {
+			for (const label of ['New benchmark', 'Saved results']) {
 				const link = navigation.getByRole('link', { name: label, exact: true });
 				await expect(link).toBeVisible();
 				const box = await link.boundingBox();
@@ -24,7 +26,7 @@ test('mobile Benchmark navigation, dataset shortcuts, and import controls stay r
 			const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 			expect(overflow).toBeLessThanOrEqual(1);
 
-			if (route !== '/') {
+			if (route === '/capture' || route === '/historical/e2') {
 				for (const label of ['Choose model file']) {
 					const button = page.getByRole('button', { name: label });
 					const box = await button.boundingBox();
@@ -43,7 +45,7 @@ test('mobile Benchmark navigation, dataset shortcuts, and import controls stay r
 
 test('dataset section shortcuts lead to readable single-column engine workspaces on a phone', async ({ page }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto('/');
+	await page.goto('/dataset');
 	const shortcuts = page.getByRole('navigation', { name: 'Dataset sections' });
 	await expect(shortcuts).toBeVisible();
 	const compare = shortcuts.getByRole('link', { name: 'Compare runs' });
@@ -66,8 +68,9 @@ test('historical navigation stays on the selected engine across E1, E2, and E3',
 	await page.setViewportSize({ width: 390, height: 844 });
 	for (const engine of ['e1', 'e2', 'e3']) {
 		await page.goto(`/historical/${engine}`);
-		const navigation = page.getByRole('navigation', { name: 'Benchmark mobile navigation' });
-		const historicalLink = navigation.getByRole('link', { name: 'Historical', exact: true });
+		const menu = page.locator('.mobile-app-menu');
+		await menu.locator(':scope > summary').click();
+		const historicalLink = menu.getByRole('link', { name: `${engine.toUpperCase()} historical import` });
 		await expect(historicalLink).toHaveAttribute('href', `/historical/${engine}`);
 		await expect(historicalLink).toHaveAttribute('aria-current', 'page');
 	}
@@ -85,14 +88,14 @@ test('unsaved historical source selection is preserved when route navigation is 
 			return false;
 		} });
 	});
-	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Saved results', exact: true }).click();
 	await expect(page).toHaveURL(/\/historical\/e2$/);
 	await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('mobile-route-guard-message'))).toContain('staged files');
 	await expect.poll(() => page.getByLabel('Artifact').evaluate((element) => (element as HTMLInputElement).files?.[0]?.name)).toBe(stagedName);
 });
 
 test('viewport code is deferred until a model is admitted', async ({ page }) => {
-	for (const route of ['/', '/capture', '/historical/e2']) {
+	for (const route of ['/benchmark', '/dataset', '/capture', '/historical/e2']) {
 		await page.goto(route);
 		const largeInitialChunks = await page.evaluate(() => performance.getEntriesByType('resource')
 			.filter((resource) => resource.name.includes('/_app/immutable/') && resource.name.endsWith('.js'))

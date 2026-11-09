@@ -367,7 +367,7 @@
 					<p>{engine === 'e2' ? 'Canonical 3.0 and Evolution 3.1 JSON may be gzip-compressed; bounded inflation is performed in the worker.' : engine === 'e3' ? 'Legacy CleanPKG 1.0 and Evolution 1.1 are opened and decoded by version-aware Benchmark adapters.' : 'Tiered JSON accepts legacy schema 2.0 and Evolution schema 2.2 with Visual, Research, or Exact fidelity.'}</p>
 				<ol class="workflow-steps"><li><strong>Choose an engine</strong><span>Switch between E1, E2, and E3 from the selector above.</span></li><li><strong>Open one artifact</strong><span>The route checks the selected format. A sidecar is optional and must match before it adds source details.</span></li><li><strong>Record your observation</strong><span>Save only after the viewport is ready; runs stay in this browser.</span></li></ol>
 				<p class="limitations">Historical exporter captures are still required for parity review. Synthetic adapter tests establish parser behavior only.</p>
-				<a class="text-link" href="/">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
+				<a class="text-link" href="/dataset">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
 			</aside>
 		</div>
 	{/if}
