@@ -5,7 +5,8 @@
 	import { exportDatasetJson, exportEvaluationsCsv, exportRunsCsv, loadDataset, saveEvaluation, importDataset, MAX_RESEARCH_DATASET_JSON_BYTES } from './dataset';
 	import { sameLoadAttempt } from './observations';
 	import { readBoundedJsonText } from '@sibambo/provenance';
-	type DatasetTask = 'inspect' | 'compare';
+	import ResearchWorkspace from './ResearchWorkspace.svelte';
+	type DatasetTask = 'inspect' | 'compare' | 'research';
 
 	let dataset = $state<ResearchDataset | null>(null);
 	let activeTask = $state<DatasetTask | null>(null);
@@ -74,7 +75,7 @@
 	async function activateHashLink(hash: string) {
 		const sectionId = hash.replace(/^#/, '');
 		const taskByHash: Record<string, DatasetTask> = {
-			'engine-workspaces': 'compare', 'run-comparison': 'compare', 'run-inspection': 'inspect', 'human-evaluation': 'inspect'
+			'engine-workspaces': 'compare', 'run-comparison': 'compare', 'run-inspection': 'inspect', 'human-evaluation': 'inspect', 'paper-readiness': 'research'
 		};
 		const task = taskByHash[sectionId];
 		if (task) activeTask = task;
@@ -255,16 +256,17 @@
 <main class="page">
 	{#if !activeTask}
 		<section class="task-home" aria-labelledby="dataset-home-title">
-			<div class="home-heading"><div><p class="eyebrow">RENDERING STUDY · LOCAL DATASET</p><h1 id="dataset-home-title">Choose a Benchmark task</h1><p>Inspect one saved run, compare engine evidence, or open a capture workspace. Saved records stay in this browser until you export them.</p></div><div class="count"><strong>{dataset?.runs.length ?? '—'}</strong><span>saved runs</span><strong>{dataset?.evaluations.length ?? '—'}</strong><span>evaluations</span></div></div>
+			<div class="home-heading"><div><p class="eyebrow">RENDERING STUDY · LOCAL DATASET</p><h1 id="dataset-home-title">Choose a Benchmark task</h1><p>Inspect saved runs, compare engine evidence, prepare paper evidence, or open a capture workspace. Saved records stay in this browser until you export them.</p></div><div class="count"><strong>{dataset?.runs.length ?? '—'}</strong><span>saved runs</span><strong>{dataset?.evaluations.length ?? '—'}</strong><span>evaluations</span></div></div>
 			<div class="task-choices" aria-label="Benchmark tasks">
 				<button class="task-choice" type="button" onclick={() => chooseTask('inspect')}><strong>Inspect a run</strong><span>{dataset?.runs.length ? 'Review one saved model, its evidence label, and recorded measurements.' : 'Choose a saved run after opening or importing a dataset.'}</span></button>
 				<button class="task-choice" type="button" onclick={() => chooseTask('compare')}><strong>Compare engines</strong><span>Open an engine workspace or compare two saved rendering runs.</span></button>
+				<button class="task-choice" type="button" onclick={() => chooseTask('research')}><strong>Prepare paper evidence</strong><span>Build a source-to-BOMC size package and collect blinded architect A/B evaluations.</span></button>
 				<a class="task-choice" href="/capture"><strong>Open capture</strong><span>Load one E4 BOMC model and record a local rendering observation.</span></a>
 			</div>
 		</section>
 	{:else}
 		<section class="task-bar" aria-label="Current Benchmark task">
-			<div><strong>{activeTask === 'inspect' ? 'Inspect a run' : 'Compare engines'}</strong><span>{activeTask === 'inspect' ? left ? `${left.engine.toUpperCase()} · ${left.fileName} · ${left.provenance ? 'provenance matched' : 'file only'}` : 'Choose a saved run.' : 'Engine workspaces and stored run comparison'}</span></div>
+			<div><strong>{activeTask === 'inspect' ? 'Inspect a run' : activeTask === 'compare' ? 'Compare engines' : 'Paper readiness'}</strong><span>{activeTask === 'inspect' ? left ? `${left.engine.toUpperCase()} · ${left.fileName} · ${left.provenance ? 'provenance matched' : 'file only'}` : 'Choose a saved run.' : activeTask === 'compare' ? 'Engine workspaces and stored run comparison' : 'Reproducible Exact size evidence and controlled architect A/B study'}</span></div>
 			<button type="button" onclick={returnToTasks}>All tasks</button>
 		</section>
 	{/if}
@@ -288,6 +290,12 @@
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<div class="metric-wrap" role="region" aria-label="Common run metrics" tabindex="0"><table><caption>Common run metrics · each timing label names its clock origin; missing values are N/A</caption><thead><tr><th scope="col">Metric</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead><tbody>{#each metrics as item}<tr><th scope="row">{item.label}</th><td>{metric(left, item.key) ?? 'N/A'}</td><td>{metric(right, item.key) ?? 'N/A'}</td></tr>{/each}<tr><th scope="row">Ready</th><td>{left.renderer?.ready ? 'Yes' : 'N/A'}</td><td>{right.renderer?.ready ? 'Yes' : 'N/A'}</td></tr></tbody></table></div>{/if}
 		{:else}<p class="empty-state">No saved runs yet. Run an engine benchmark and save its evidence to begin.</p>{/if}
+	</section>
+	{/if}
+	{#if activeTask === 'research'}
+	<section id="paper-readiness" class="panel paper-readiness">
+		<div class="section-title"><div><p class="eyebrow">RESEARCH 01 · PAPER READINESS</p><h2>Evidence package and architect study</h2></div><p>Browser-local binary packaging and matched, blinded Exact-versus-Visual evaluation. Native fidelity remains a separate owner/Windows gate.</p></div>
+		<ResearchWorkspace {dataset} />
 	</section>
 	{/if}
 	{#if activeTask === 'inspect'}

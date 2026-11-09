@@ -1,0 +1,55 @@
+name: Benchmark research and product CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/benchmark/**'
+      - 'packages/**'
+      - 'tooling/test-fixtures/tiny-bomc.ts'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/benchmark-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/benchmark/**'
+      - 'packages/**'
+      - 'tooling/test-fixtures/tiny-bomc.ts'
+      - 'bun.lock'
+      - 'package.json'
+      - '.github/workflows/benchmark-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.10'
+      - name: Install frozen dependencies
+        run: bun install --frozen-lockfile
+      - name: Check SvelteKit and TypeScript
+        run: bun run check
+      - name: Run unit tests
+        run: bun test ./apps/benchmark/unit
+      - name: Install Chromium for browser tests
+        working-directory: apps/benchmark
+        run: bun x playwright install --with-deps chromium
+      - name: Run Research 01 browser tests
+        working-directory: apps/benchmark
+        run: bun x playwright test tests/research-workspace.spec.ts
+      - name: Build production app
+        run: bun run build
+      - name: Run full browser regression suite (informational)
+        working-directory: apps/benchmark
+        run: bun x playwright test
+        continue-on-error: true
