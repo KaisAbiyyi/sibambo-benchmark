@@ -21,10 +21,12 @@ test('the form offers every existing representation in one selector', async ({ p
 	const select = page.getByLabel('Format', { exact: true });
 	await expect(select).toBeEnabled();
 	const labels = await select.locator('option').allTextContents();
-	for (const expected of ['BOMC 1.2 · Exact', 'BOMC 1.2 · Visual', 'BOMC 1.2 · Research', 'GLB · Standard', 'GLB · Meshopt', 'GLB · Draco',
+	for (const expected of ['BOMC 1.2 · Exact', 'BOMC 1.2 · Visual', 'GLB · Standard', 'GLB · Meshopt', 'GLB · Draco',
 		'CleanPKG ZIP · Exact', 'CleanPKG ZIP · Visual', 'Canonical JSON v3 · Exact', 'Canonical JSON v3 · Visual']) {
 		expect(labels, expected).toContain(expected);
 	}
+	// Research is retired: the producer only exports Exact and Visual.
+	expect(labels.filter((label) => /research/i.test(label))).toEqual([]);
 	// The default view is only: format, two file pickers and one action. Everything else is secondary or unlocks later.
 	await expect(page.getByRole('button', { name: 'Load 3D' })).toBeDisabled();
 	await expect(page.getByRole('button', { name: 'Save Benchmark' })).toBeDisabled();
@@ -118,4 +120,38 @@ test('390 px: the whole journey fits without sideways scrolling', async ({ page 
 		const box = await page.getByRole('button', { name }).boundingBox();
 		expect(box!.height).toBeGreaterThanOrEqual(44);
 	}
+});
+
+// Files written by the CURRENT producer (sibambo-bom-engine-plugin BOMCWriter, Exact and Visual) — not hand-built fixtures.
+// They prove the web app accepts the producer's wire output end to end; real SketchUp captures (textures, scenes, big models) stay an owner-side gate.
+const producerFile = async (profile: 'EXACT' | 'VISUAL') => ({
+	name: `small__SIBAMBO-BOMC__${profile}.bomc`, mimeType: 'application/octet-stream',
+	buffer: Buffer.from(await readFile(new URL(`./fixtures/producer/small__SIBAMBO-BOMC__${profile}.bomc.b64`, import.meta.url), 'utf8'), 'base64')
+});
+
+for (const [option, profile] of [['e4-exact', 'EXACT'], ['e4-visual', 'VISUAL']] as const) {
+	test(`current producer ${profile} output loads, measures and saves as ${profile.toLowerCase()}`, async ({ page }) => {
+		const file = await producerFile(profile);
+		await page.goto('/benchmark');
+		await page.getByLabel('Format', { exact: true }).selectOption(option);
+		await page.getByLabel('Exported model file').setInputFiles(file);
+		await page.getByRole('button', { name: 'Load 3D' }).click();
+		await expect(status(page)).toHaveText(LOADED, { timeout: 30_000 });
+		await expect(page.getByTestId('benchmark-viewport').locator('canvas')).toBeVisible();
+		await expect(page.getByLabel('Automatically captured performance').locator('.bm-evidence')).toHaveText('File-only'); // the producer writes no provenance sidecar
+		await page.getByRole('button', { name: 'Save Benchmark' }).click();
+		await expect(status(page)).toHaveText(SAVED);
+		await page.locator('details#saved > summary').click();
+		await page.getByRole('button', { name: 'View saved benchmark' }).click();
+		await expect(page.getByRole('article', { name: 'Saved benchmark' })).toContainText(sha256(file.buffer));
+	});
+}
+
+test('a producer Exact file selected as Visual is refused instead of being mislabelled', async ({ page }) => {
+	await page.goto('/benchmark');
+	await page.getByLabel('Format', { exact: true }).selectOption('e4-visual');
+	await page.getByLabel('Exported model file').setInputFiles(await producerFile('EXACT'));
+	await page.getByRole('button', { name: 'Load 3D' }).click();
+	await expect(page.getByRole('alert')).toContainText('does not match the selected profile');
+	await expect(page.getByRole('button', { name: 'Save Benchmark' })).toBeDisabled();
 });

@@ -52,7 +52,7 @@ for (const engine of ['e2', 'e3'] as const) {
 		await page.goto('/benchmark');
 		const profile = engine === 'e2' ? 'canonical' : 'cleanpkg';
 		await format(page, engine + '-auto');
-		await expect(page.getByLabel('Format', { exact: true }).locator(`option[value^="${engine}-"]`)).toHaveCount(4);
+		await expect(page.getByLabel('Format', { exact: true }).locator(`option[value^="${engine}-"]`)).toHaveCount(3);
 		const bytes = Buffer.from(bytesFor(engine));
 		await upload(page, engine === 'e2' ? 'canonical.json.gz' : 'clean.cleanpkg', engine === 'e2' ? gzipSync(bytes) : bytes);
 		await expect(status(page)).toHaveText(LOADED);
