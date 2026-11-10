@@ -1,0 +1,285 @@
+{
+  "schema": "sibambo-glb-baselines-manifest-v1",
+  "corpus": {
+    "id": "sibambo-research-01-five-way",
+    "title": "Sibambo Research 01 five-way GLB / BOMC baseline corpus",
+    "createdAt": "2026-11-08T00:00:00Z",
+    "provisional": true,
+    "note": "The initial 17 paired SKP models are a provisional subset and never a cap. Add representative models with provenance, diversity and permission. Unpaired exports do not qualify."
+  },
+  "exportRecipes": {},
+  "conversionRecipes": {
+    "gltf-transform-meshopt-default": {
+      "tool": "gltf-transform",
+      "version": "4.5.1",
+      "command": "meshopt",
+      "args": [
+        "--level",
+        "high",
+        "--quantize-position",
+        "14",
+        "--quantize-normal",
+        "10",
+        "--quantize-texcoord",
+        "12",
+        "--quantize-color",
+        "8",
+        "--quantize-weight",
+        "8",
+        "--quantize-generic",
+        "12",
+        "--quantization-volume",
+        "mesh"
+      ],
+      "effectiveOperations": [
+        "reorder(target=size): vertex and index order change",
+        "quantize(KHR_mesh_quantization): lossy; node transforms are rewritten to compensate",
+        "EXT_meshopt_compression(method=FILTER, level=high): lossy normal filter, otherwise lossless encoding of the quantized data"
+      ]
+    },
+    "gltf-transform-draco-default": {
+      "tool": "gltf-transform",
+      "version": "4.5.1",
+      "command": "draco",
+      "args": [
+        "--method",
+        "edgebreaker",
+        "--encode-speed",
+        "5",
+        "--decode-speed",
+        "5",
+        "--quantize-position",
+        "14",
+        "--quantize-normal",
+        "10",
+        "--quantize-texcoord",
+        "12",
+        "--quantize-color",
+        "8",
+        "--quantize-generic",
+        "12",
+        "--quantization-volume",
+        "mesh"
+      ],
+      "effectiveOperations": [
+        "KHR_draco_mesh_compression(method=edgebreaker): triangle and vertex order may change",
+        "draco-encoder-quantization(position=14,normal=10,texcoord=12,color=8,generic=12): lossy"
+      ]
+    }
+  },
+  "families": [
+    {
+      "familyId": "family-template",
+      "modelLabel": "TEMPLATE: replace with a model label that contains no private client information",
+      "permission": {
+        "status": "NOT_RUN",
+        "note": "Owner must record sharing permission before any artifact leaves the owner machine."
+      },
+      "source": {
+        "status": "NOT_RUN",
+        "reason": "Owner gate: record the source SKP file name, SHA-256, byte count and SketchUp version.",
+        "skp": null
+      },
+      "scene": {
+        "status": "NOT_RUN",
+        "reason": "Owner gate: fix one scene, camera, viewport, device pixel ratio and lighting shared by all five conditions.",
+        "sceneId": null,
+        "camera": null,
+        "viewport": null,
+        "lighting": null
+      },
+      "conditions": {
+        "glb-standard": {
+          "status": "NOT_RUN",
+          "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option.",
+          "format": "glb",
+          "profile": "standard",
+          "artifact": null,
+          "sourceSha256": null,
+          "producer": null,
+          "lineage": null,
+          "compression": null,
+          "texture": null,
+          "gates": {
+            "size": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            },
+            "decodedGeometry": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            },
+            "loading": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            },
+            "rendering": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            },
+            "analyticalPreservation": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            },
+            "architectReview": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: export this exact SKP to GLB from SketchUp on Windows and record the exporter version and every option."
+            }
+          }
+        },
+        "glb-meshopt": {
+          "status": "NOT_RUN",
+          "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+          "format": "glb",
+          "profile": "standard",
+          "artifact": null,
+          "sourceSha256": null,
+          "producer": null,
+          "lineage": null,
+          "compression": null,
+          "texture": null,
+          "gates": {
+            "size": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "decodedGeometry": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "loading": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "rendering": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "analyticalPreservation": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "architectReview": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            }
+          }
+        },
+        "glb-draco": {
+          "status": "NOT_RUN",
+          "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file).",
+          "format": "glb",
+          "profile": "standard",
+          "artifact": null,
+          "sourceSha256": null,
+          "producer": null,
+          "lineage": null,
+          "compression": null,
+          "texture": null,
+          "gates": {
+            "size": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "decodedGeometry": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "loading": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "rendering": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "analyticalPreservation": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            },
+            "architectReview": {
+              "status": "NOT_RUN",
+              "reason": "Derived only after the Standard GLB exists (run the pinned convert command on that exact file)."
+            }
+          }
+        },
+        "bomc-exact": {
+          "status": "NOT_RUN",
+          "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer.",
+          "format": "bomc-1.2",
+          "profile": "exact",
+          "artifact": null,
+          "sourceSha256": null,
+          "producer": null,
+          "lineage": null,
+          "compression": null,
+          "texture": null,
+          "gates": {
+            "size": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            },
+            "decodedGeometry": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            },
+            "loading": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            },
+            "rendering": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            },
+            "analyticalPreservation": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            },
+            "architectReview": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Exact artifact from the same SKP with the native producer."
+            }
+          }
+        },
+        "bomc-visual": {
+          "status": "NOT_RUN",
+          "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer.",
+          "format": "bomc-1.2",
+          "profile": "visual",
+          "artifact": null,
+          "sourceSha256": null,
+          "producer": null,
+          "lineage": null,
+          "compression": null,
+          "texture": null,
+          "gates": {
+            "size": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            },
+            "decodedGeometry": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            },
+            "loading": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            },
+            "rendering": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            },
+            "analyticalPreservation": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            },
+            "architectReview": {
+              "status": "NOT_RUN",
+              "reason": "Owner gate: produce the BOMC 1.2 Visual artifact from the same SKP with the native producer."
+            }
+          }
+        }
+      }
+    }
+  ]
+}

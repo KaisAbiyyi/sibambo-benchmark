@@ -13,3 +13,7 @@ test-results/
 **/*.skp
 **/*.bomc
 **/captures/
+
+# Materialized public demo and installed Three.js decoder assets
+/apps/benchmark/static/five-way-demo/
+/apps/benchmark/static/five-way-decoders/

@@ -1,0 +1,41 @@
+name: Five-way browser integration
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - run: npm install --global bun@1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: tooling/glb-baselines
+      - run: bun tooling/five-way/generate.ts
+      - run: bun run check
+      - run: bun test apps/benchmark/unit/five-way.test.ts
+      - run: bun test packages
+      - run: bun test
+        working-directory: tooling/glb-baselines
+      - run: bunx playwright install --with-deps chromium
+      - run: bunx playwright test --config playwright.five-way.config.ts
+        working-directory: apps/benchmark
+      - run: bun run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: five-way-${{ matrix.os }}
+          path: apps/benchmark/test-results

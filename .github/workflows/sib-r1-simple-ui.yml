@@ -1,0 +1,47 @@
+name: SIB-R1 simple Benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'apps/benchmark/**'
+      - 'packages/**'
+      - 'tooling/test-fixtures/**'
+      - 'tooling/research/acceptance-matrix*'
+      - '.github/workflows/sib-r1-simple-ui.yml'
+      - 'bun.lock'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The tests read pinned Ruby writer fixtures directly from Git.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Bun 1.3.14 from the npm registry
+        run: |
+          npm install --global bun@1.3.14
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm prefix --global >> $env:GITHUB_PATH
+      - name: Verify Bun version
+        run: |
+          if ((bun --version) -ne '1.3.14') { throw 'Expected Bun 1.3.14' }
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test ./unit
+        working-directory: apps/benchmark
+      - run: bun test packages/provenance/src/index.test.ts
+      - run: bun test tooling/research/acceptance-matrix.test.ts
+      - run: bun test packages/e4-import
+      - run: bunx playwright install chromium
+      - run: bunx playwright test tests/simple-benchmark.spec.ts tests/guided-benchmark.spec.ts tests/app-smoke.spec.ts tests/mobile-usability.spec.ts tests/ui-theme.spec.ts
+        working-directory: apps/benchmark
+      - run: bun run build
