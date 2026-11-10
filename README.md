@@ -19,8 +19,10 @@ This repository contains no source SKP models or BOMC capture files. It has no h
 
 | Route | Purpose |
 | --- | --- |
-| **/** | Run dataset, comparisons, and evaluations |
-| **/benchmark** | Create a benchmark in one form and reopen or export browser-local history |
+| **/** | Opens **/benchmark** |
+| **/benchmark** | The one-form journey: format → files → Load 3D → automatic performance → optional comment → Save Benchmark. Saved results, export and import sit in a collapsed section below the form |
+| **/dataset** | Saved results: run dataset, comparisons, and evaluations |
+| **/five-way** | Five-way research study (under **More** in the header) |
 | **/capture** | Import and observe a BOMC 1.2 E4 artifact |
 | **/historical/e1** | Import a historical E1 tiered JSON artifact |
 | **/historical/e2** | Import a historical E2 canonical JSON v3 artifact |
@@ -31,7 +33,7 @@ This repository contains no source SKP models or BOMC capture files. It has no h
 
 All server endpoints are GET-only. Uploads are selected in the browser and processed by app-owned workers. The server has no upload or dataset-write endpoint.
 
-Use **New benchmark** to select E2 Canonical JSON v3 (plain or gzip), E3 CleanPKG ZIP, or E4 BOMC 1.2 with an embedded Exact, Research, or Visual profile supported by the current importer. The form records the observed model, an optional architect note, and optional source and performance evidence. See [Benchmark evidence](docs/data-and-evidence.md#one-form-benchmark).
+Use **New benchmark**: pick one format from a single list — BOMC 1.2 (Exact, Visual, Research), GLB (Standard, Meshopt, Draco), CleanPKG ZIP (E3) or Canonical JSON v3 (E2, plain or gzip) — add your exported file (and, optionally, the original SketchUp file), press **Load 3D**, and the app measures performance for you. Provenance records and exporter receipts are optional extras under *Add verification evidence*; without them the result is saved as **file-only** and says what could not be verified. The form records the observed model, an optional architect note, and optional source and performance evidence. See [Benchmark evidence](docs/data-and-evidence.md#one-form-benchmark).
 
 In the tested E4 replacement flow, a rejected candidate leaves the previous loaded result and viewport available; rollback re-arms the prior viewport readiness. See [Verification and release status](docs/verification.md) for the scope of this synthetic workflow evidence.
 

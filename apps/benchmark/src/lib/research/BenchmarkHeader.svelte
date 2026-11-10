@@ -26,7 +26,7 @@
 			: current === 'five-way'
 				? 'Five-way research'
 				: current === 'dataset'
-					? 'Dataset'
+					? 'Saved results'
 					: current === 'capture'
 						? 'E4 capture'
 						: `${historicalEngine.toUpperCase()} capture`
@@ -128,11 +128,16 @@
 			<span class="ext-glyph" aria-hidden="true">↗</span>
 		</a>
 		<span class="nav-separator" aria-hidden="true"></span>
-		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
-		<a href="/five-way" aria-current={current === 'five-way' ? 'page' : undefined}>Five-way research</a>
 		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
-		<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
-		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
+		<a href="/dataset" aria-current={current === 'dataset' ? 'page' : undefined}>Saved results</a>
+		<details class="more-menu">
+			<summary aria-label="More research tools">More</summary>
+			<div class="more-menu-panel">
+				<a href="/five-way" aria-current={current === 'five-way' ? 'page' : undefined}>Five-way study</a>
+				<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
+				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical imports</a>
+			</div>
+		</details>
 	</nav>
 
 	<div class="header-actions">
@@ -143,11 +148,12 @@
 				<a href="https://sibambo-rooms.vercel.app/">Rooms workspace ↗</a>
 				<a href="https://sibambo-editor.vercel.app/">Editor workspace ↗</a>
 				<div class="menu-section-header">BENCHMARK ROUTES</div>
-				<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Benchmark dataset</a>
-				<a href="/five-way" aria-current={current === 'five-way' ? 'page' : undefined}>Five-way research</a>
 				<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
+				<a href="/dataset" aria-current={current === 'dataset' ? 'page' : undefined}>Saved results</a>
+				<div class="menu-section-header">RESEARCH TOOLS</div>
+				<a href="/five-way" aria-current={current === 'five-way' ? 'page' : undefined}>Five-way study</a>
 				<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>E4 capture</a>
-				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical capture</a>
+				<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>{historicalEngine.toUpperCase()} historical import</a>
 				<details class="mobile-build-details">
 					<summary>Build {build.commit.slice(0, 8)} information</summary>
 					<div class="mobile-build-detail-content">
@@ -200,10 +206,7 @@
 	{/if}
 
 	<nav class="mobile-routebar" aria-label="Benchmark mobile navigation">
-		<a href="/" aria-current={current === 'dataset' ? 'page' : undefined}>Dataset</a>
-		<a href="/five-way" aria-current={current === 'five-way' ? 'page' : undefined}>Five-way</a>
-		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>Benchmark</a>
-		<a href="/capture" aria-current={current === 'capture' ? 'page' : undefined}>Capture</a>
-		<a href={historicalHref} aria-current={current === 'historical' ? 'page' : undefined}>Historical</a>
+		<a href="/benchmark" aria-current={current === 'benchmark' ? 'page' : undefined}>New benchmark</a>
+		<a href="/dataset" aria-current={current === 'dataset' ? 'page' : undefined}>Saved results</a>
 	</nav>
 </header>

@@ -406,7 +406,7 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if result && run}
-		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · E4 · {result.diagnostics.version}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances.toLocaleString()} instances · {result.counts.meshes.toLocaleString()} meshes</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Evaluate this run" href={`/?run=${encodeURIComponent(run.id)}`}>Evaluate this run →</a></section>
+		<section class="run-bar"><div class="run-context"><div class="run-context-primary"><strong title={run.fileName}>{run.fileName}</strong><span>{run.modelId === 'unknown' ? 'Model ID unavailable' : run.modelId}</span></div><div class="run-context-details"><span class="evidence-label">{run.evidenceLevel === 'file-only' ? 'File-only' : 'Provenance matched'}</span><span>{run.profile.toUpperCase()} · E4 · {result.diagnostics.version}</span></div></div><span class="run-counts">{result.counts.faces.toLocaleString()} faces · {result.counts.instances.toLocaleString()} instances · {result.counts.meshes.toLocaleString()} meshes</span><span class="run-state" class:ready>{ready ? 'Renderer ready' : 'Preparing viewport'} · {saved ? 'Saved locally' : 'Not saved'}</span><a aria-label="Evaluate this run" href={`/dataset?run=${encodeURIComponent(run.id)}`}>Evaluate this run →</a></section>
 		{#if result.scenes.length}
 			<div class="scene-tabs" role="tablist" aria-label="Scenes">
 				{#each result.scenes as scene}<button type="button" role="tab" aria-selected={scene.id === sceneId} class:active={scene.id === sceneId} onclick={() => activateScene(scene.id)}>{scene.name || scene.id}</button>{/each}
@@ -433,7 +433,7 @@
 				<ol class="workflow-steps"><li><strong>Choose a model file</strong><span>Use a registered capture or select one BOMC 1.2 file.</span></li><li><strong>Review its evidence label</strong><span>File-only checks the artifact. A matching optional record adds source details.</span></li><li><strong>Save when ready</strong><span>Runs start in memory. “Capture and save” adds one to this browser’s dataset.</span></li></ol>
 				<p class="catalog-status" role="status">{catalogStatus}</p>
 				<p class="limitations">E4 remains a research candidate. This page records observations and does not certify a model.</p>
-				<a class="text-link" href="/">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
+				<a class="text-link" href="/dataset">Open the Benchmark dataset <span aria-hidden="true">→</span></a>
 			</aside>
 		</div>
 	{/if}

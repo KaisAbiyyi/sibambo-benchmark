@@ -315,7 +315,7 @@ tbody th { color: var(--color-text-secondary); font-weight: 650; }
 		top: 0;
 		z-index: 12;
 		display: grid;
-		grid-template-columns: repeat(5, minmax(0, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		min-height: 48px;
 		padding: 2px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
 		border-bottom: 1px solid var(--color-border);
@@ -451,3 +451,13 @@ tbody th { color: var(--color-text-secondary); font-weight: 650; }
 @media(max-width: 700px) {
 	.scene-tabs button { min-height: 44px; }
 }
+
+/* More-tools menu: keeps the research workspaces one click away without crowding the primary navigation. */
+.more-menu { position: relative; display: flex; align-items: stretch; }
+.more-menu > summary { display: inline-flex; align-items: center; padding: 0 12px; border-bottom: 2px solid transparent; color: var(--color-text-secondary); font-size: 12px; font-weight: 600; cursor: pointer; list-style: none; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu > summary::after { content: "▾"; margin-left: 5px; font-size: 10px; }
+.more-menu[open] > summary, .more-menu > summary:hover { color: var(--color-primary-strong); }
+.more-menu-panel { position: absolute; top: 100%; left: 0; z-index: 30; display: grid; min-width: 190px; gap: 2px; padding: 6px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); box-shadow: var(--shadow-soft); }
+.more-menu-panel a { height: auto; min-height: 36px; padding: 0 10px; border-bottom: 0; border-radius: 7px; }
+.more-menu-panel a:hover { background: var(--color-surface-muted); }

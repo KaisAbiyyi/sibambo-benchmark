@@ -168,7 +168,7 @@ test('unsaved mobile E4 capture is preserved when route navigation is cancelled'
 			return false;
 		} });
 	});
-	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Saved results', exact: true }).click();
 	await expect(page).toHaveURL(/\/capture$/);
 	await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem('mobile-route-guard-message'))).toContain('unsaved observation');
 	await expect(page.locator('.run-bar strong')).toHaveText('mobile-unsaved-route-run.bomc');
@@ -176,8 +176,8 @@ test('unsaved mobile E4 capture is preserved when route navigation is cancelled'
 
 	await page.getByRole('button', { name: 'Capture and save', exact: true }).click();
 	await expect(page.locator('.notice')).toContainText('Saved observation');
-	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Dataset', exact: true }).click();
-	await expect(page).toHaveURL('/');
+	await page.getByRole('navigation', { name: 'Benchmark mobile navigation' }).getByRole('link', { name: 'Saved results', exact: true }).click();
+	await expect(page).toHaveURL('/dataset');
 });
 
 test('loaded Benchmark viewport responds to touch orbit, pan, pinch, and page scroll outside the canvas', async ({ page }) => {
