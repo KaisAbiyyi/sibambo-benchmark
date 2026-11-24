@@ -1,6 +1,6 @@
 import { toCsv } from './csv';
 import { sha256Hex } from './hash';
-import { CONDITION_IDS, GATE_IDS, MIN_TRIALS_PER_MODE, type ConditionId, type GateId, type Manifest, type Status, type Trial } from './manifest';
+import { CONDITION_IDS, GATE_IDS, MIN_TRIALS_PER_MODE, type Condition, type ConditionId, type GateId, type Manifest, type Status, type Trial } from './manifest';
 import type { FileCheck } from './verify';
 
 export const EVIDENCE_SCHEMA = 'sibambo-glb-baselines-evidence-v1';
@@ -13,7 +13,7 @@ const summarize = (values: number[]): Summary | null => {
 };
 
 export type EvidenceRow = {
-	familyId: string; condition: ConditionId; format: string; profile: string; status: Status; reason: string | null;
+	familyId: string; condition: ConditionId | 'xkt' | 'sketchup-web'; format: string; profile: string; status: Status; reason: string | null;
 	fileName: string | null; bytes: number | null; sha256: string | null;
 	ratioToStandard: number | null; ratioToSourceSkp: number | null; extensionsObserved: string[] | null; effectiveOperations: string[] | null;
 	gates: Record<GateId, Status>; gateReasons: Record<GateId, string | null>;
@@ -24,7 +24,7 @@ export type EvidenceRow = {
 export type FamilyEvidence = { familyId: string; modelLabel: string; permission: string; source: Status; scene: Status; fiveWay: { status: Status; reason: string; passConditions: number; missing: ConditionId[] } };
 export type Evidence = {
 	schema: typeof EVIDENCE_SCHEMA; manifestSha256: string; corpusId: string; provisional: true;
-	summary: { families: number; qualifiedFiveWay: number; conditionStatus: Record<Status, number>; gateStatus: Record<GateId, Record<Status, number>> };
+	summary: { families: number; qualifiedFiveWay: number; qualifiedExtended?: number; conditionStatus: Record<Status, number>; gateStatus: Record<GateId, Record<Status, number>> };
 	families: FamilyEvidence[]; rows: EvidenceRow[];
 };
 
@@ -35,6 +35,8 @@ export function buildEvidence(manifest: Manifest, fileChecks: FileCheck[] = []):
 	const families: FamilyEvidence[] = [];
 	const conditionStatus = zero();
 	const gateStatus = Object.fromEntries(GATE_IDS.map((id) => [id, zero()])) as Record<GateId, Record<Status, number>>;
+	let qualifiedExtended = 0;
+	let haveComparators = false;
 	for (const family of manifest.families) {
 		const missing = CONDITION_IDS.filter((id) => family.conditions[id].status !== 'PASS');
 		const failed = CONDITION_IDS.some((id) => family.conditions[id].status === 'FAIL');
@@ -48,8 +50,21 @@ export function buildEvidence(manifest: Manifest, fileChecks: FileCheck[] = []):
 					: { status: 'PASS', reason: 'All five conditions have PASS artifacts bound to one source SKP and one scene.', passConditions: 5, missing: [] };
 		families.push({ familyId: family.familyId, modelLabel: family.modelLabel, permission: family.permission.status, source: family.source.status, scene: family.scene.status, fiveWay });
 		const standard = family.conditions['glb-standard'];
-		for (const id of CONDITION_IDS) {
-			const condition = family.conditions[id];
+		type RowCondition = Pick<Condition, 'status' | 'reason' | 'artifact' | 'compression' | 'gates'> & { format: string; profile: string };
+		const comparators = family.externalComparators;
+		const conditions: Array<[EvidenceRow['condition'], RowCondition]> = CONDITION_IDS.map((id) => [id, family.conditions[id]]);
+		if (comparators?.xkt) {
+			conditions.push(['xkt', comparators.xkt]);
+			if (fiveWay.status === 'PASS' && comparators.xkt.status === 'PASS') qualifiedExtended += 1;
+		}
+		if (comparators?.sketchupWeb) {
+			const { status, reason, trials } = comparators.sketchupWeb;
+			const gates = Object.fromEntries(GATE_IDS.map((id) => [id, { status: 'NOT_RUN', reason: 'No equivalent standalone comparator gate.' }])) as Condition['gates'];
+			gates.loading = { status, reason, trials };
+			conditions.push(['sketchup-web', { status, reason, format: 'sketchup-web', profile: 'product-native', artifact: null, compression: null, gates }]);
+		}
+		if (comparators) haveComparators = true;
+		for (const [id, condition] of conditions) {
 			conditionStatus[condition.status] += 1;
 			for (const gate of GATE_IDS) gateStatus[gate][condition.gates[gate].status] += 1;
 			const trials: Trial[] = condition.gates.loading.trials ?? [];
@@ -75,7 +90,10 @@ export function buildEvidence(manifest: Manifest, fileChecks: FileCheck[] = []):
 	}
 	return {
 		schema: EVIDENCE_SCHEMA, manifestSha256: sha256Hex(JSON.stringify(manifest)), corpusId: manifest.corpus.id, provisional: true,
-		summary: { families: manifest.families.length, qualifiedFiveWay: families.filter((item) => item.fiveWay.status === 'PASS').length, conditionStatus, gateStatus },
+		summary: {
+			families: manifest.families.length, qualifiedFiveWay: families.filter((item) => item.fiveWay.status === 'PASS').length,
+			...(haveComparators ? { qualifiedExtended } : {}), conditionStatus, gateStatus
+		},
 		families, rows
 	};
 }

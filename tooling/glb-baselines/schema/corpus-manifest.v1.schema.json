@@ -62,7 +62,7 @@
         }
       }
     },
-    "condition": {
+    "conditionFields": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -90,19 +90,6 @@
           "type": [
             "string",
             "null"
-          ]
-        },
-        "format": {
-          "enum": [
-            "glb",
-            "bomc-1.2"
-          ]
-        },
-        "profile": {
-          "enum": [
-            "standard",
-            "exact",
-            "visual"
           ]
         },
         "artifact": {
@@ -332,6 +319,44 @@
               "$ref": "#/$defs/gate"
             }
           }
+        },
+        "format": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      }
+    },
+    "condition": {
+      "$ref": "#/$defs/conditionFields",
+      "properties": {
+        "format": {
+          "enum": [
+            "glb",
+            "bomc-1.2"
+          ]
+        },
+        "profile": {
+          "enum": [
+            "standard",
+            "exact",
+            "visual"
+          ]
+        }
+      }
+    },
+    "xktCondition": {
+      "$ref": "#/$defs/conditionFields",
+      "properties": {
+        "format": {
+          "const": "xkt"
+        },
+        "profile": {
+          "const": "xkt"
+        },
+        "compression": {
+          "type": "null"
         }
       }
     }
@@ -635,6 +660,71 @@
               },
               "bomc-visual": {
                 "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "externalComparators": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "xkt": {
+                "$ref": "#/$defs/xktCondition"
+              },
+              "sketchupWeb": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "status",
+                  "reason",
+                  "trials"
+                ],
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "PASS",
+                      "FAIL",
+                      "NOT_RUN"
+                    ]
+                  },
+                  "reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "trials": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "mode",
+                        "order",
+                        "firstMeaningfulFrameMs",
+                        "fullyReadyMs"
+                      ],
+                      "properties": {
+                        "mode": {
+                          "enum": [
+                            "cold",
+                            "warm"
+                          ]
+                        },
+                        "order": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "firstMeaningfulFrameMs": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "fullyReadyMs": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        }
+                      }
+                    }
+                  }
+                }
               }
             }
           }

@@ -8,6 +8,7 @@ const MESHOPT_EXTENSION = 'EXT_meshopt_compression';
 export const MANIFEST_SCHEMA = 'sibambo-glb-baselines-manifest-v1';
 export const CONDITION_IDS = ['glb-standard', 'glb-meshopt', 'glb-draco', 'bomc-exact', 'bomc-visual'] as const;
 export type ConditionId = (typeof CONDITION_IDS)[number];
+export const XKT_RECIPE_ID = 'xkt-1.3.2-tex4';
 export const GATE_IDS = ['size', 'decodedGeometry', 'loading', 'rendering', 'analyticalPreservation', 'architectReview'] as const;
 export type GateId = (typeof GATE_IDS)[number];
 export type Status = 'PASS' | 'FAIL' | 'NOT_RUN';
@@ -17,7 +18,7 @@ export type Artifact = { fileName: string; sha256: string; bytes: number };
 export type Trial = { mode: 'cold' | 'warm'; order: number; firstMeaningfulFrameMs: number; fullyReadyMs: number; [extra: string]: unknown };
 export type Gate = { status: Status; reason: string | null; trials?: Trial[]; measurements?: Record<string, number | boolean | string | null> };
 export type Condition = {
-	status: Status; reason: string | null; format: 'glb' | 'bomc-1.2'; profile: 'standard' | 'exact' | 'visual';
+	status: Status; reason: string | null; format: 'glb' | 'bomc-1.2' | 'xkt'; profile: 'standard' | 'exact' | 'visual' | 'xkt';
 	artifact: Artifact | null; sourceSha256: string | null;
 	producer: { name: string; version: string; recipeId: string | null; options: Record<string, unknown> | null; environment: Record<string, unknown> | null } | null;
 	lineage: { parentCondition: 'glb-standard'; parentSha256: string } | null;
@@ -31,6 +32,10 @@ export type Family = {
 	source: { status: Status; reason: string | null; skp: { fileName: string; sha256: string; bytes: number; sketchupVersion: string } | null };
 	scene: { status: Status; reason: string | null; sceneId: string | null; camera: { position: number[]; target: number[]; fovDegrees: number | null } | null; viewport: { width: number; height: number; devicePixelRatio: number } | null; lighting: string | null };
 	conditions: Record<ConditionId, Condition>;
+	externalComparators?: {
+		xkt?: Condition;
+		sketchupWeb?: { status: Status; reason: string | null; trials: Trial[] };
+	};
 };
 export type ExportRecipe = { exporter: string; version: string; options: Record<string, unknown> };
 export type ConversionRecipe = { tool: string; version: string; command: 'meshopt' | 'draco' | 'copy'; args: string[]; effectiveOperations: string[] };
@@ -135,25 +140,30 @@ function gate(c: Collector, value: unknown, path: string, conditionStatus: Statu
 	} else if (path.endsWith('.loading') && status === 'PASS') c.add(`${path}.status`, 'PASS requires recorded trials');
 }
 
-function condition(c: Collector, value: unknown, path: string, id: ConditionId, manifest: Json, family: { sourceSha: string | null; sourceStatus: Status | null; synthetic: boolean }, standard: { artifact: Artifact | null; status: Status | null }, requireResearchMeshopt: boolean) {
+function condition(c: Collector, value: unknown, path: string, id: ConditionId | 'xkt', manifest: Json, family: { sourceSha: string | null; sourceStatus: Status | null; synthetic: boolean }, standard: { artifact: Artifact | null; status: Status | null }, requireResearchMeshopt: boolean) {
 	const keys = ['status', 'reason', 'format', 'profile', 'artifact', 'sourceSha256', 'producer', 'lineage', 'compression', 'texture', 'gates'];
 	const record = c.record(value, path, keys);
 	if (!record) return null;
 	const status = c.status(record.status, `${path}.status`);
 	reasonRules(c, status, record.reason, path);
 	const isGlb = id.startsWith('glb-');
-	if (record.format !== (isGlb ? 'glb' : 'bomc-1.2')) c.add(`${path}.format`, `must be ${isGlb ? 'glb' : 'bomc-1.2'} for ${id}`);
-	const profile = id === 'glb-standard' ? 'standard' : id === 'bomc-exact' ? 'exact' : id === 'bomc-visual' ? 'visual' : record.profile;
+	const format = id === 'xkt' ? 'xkt' : isGlb ? 'glb' : 'bomc-1.2';
+	if (record.format !== format) c.add(`${path}.format`, `must be ${format} for ${id}`);
+	if (id === 'xkt' && record.compression !== null) c.add(`${path}.compression`, 'XKT recipe provenance belongs in producer, with no GLB compression entry');
+	const profile = id === 'xkt' ? 'xkt' : id === 'glb-standard' ? 'standard' : id === 'bomc-exact' ? 'exact' : id === 'bomc-visual' ? 'visual' : record.profile;
 	if (record.profile !== profile) c.add(`${path}.profile`, `must be ${String(profile)} for ${id}`);
-	if (!isGlb && record.profile !== (id === 'bomc-exact' ? 'exact' : 'visual')) c.add(`${path}.profile`, 'BOMC profile must match the condition');
+	if ((id === 'glb-meshopt' || id === 'glb-draco') && !['standard', 'exact', 'visual'].includes(String(record.profile))) {
+		c.add(`${path}.profile`, 'must be a GLB profile');
+	}
+	if (format === 'bomc-1.2' && record.profile !== (id === 'bomc-exact' ? 'exact' : 'visual')) c.add(`${path}.profile`, 'BOMC profile must match the condition');
 	const art = record.artifact === null ? null : artifact(c, record.artifact, `${path}.artifact`);
 	if (status === 'PASS' && !art) c.add(`${path}.artifact`, 'is required for PASS');
 	if (status === 'NOT_RUN' && record.artifact !== null) c.add(`${path}.artifact`, 'must be null for NOT_RUN');
 	const sourceSha = record.sourceSha256 === null ? null : c.sha(record.sourceSha256, `${path}.sourceSha256`);
 	if (status === 'PASS') {
-		const syntheticGlb = family.synthetic && isGlb;
-		if (family.sourceStatus !== 'PASS' && !syntheticGlb) c.add(`${path}.status`, 'cannot PASS without a PASS source SKP identity');
-		if (sourceSha === null) { if (!syntheticGlb) c.add(`${path}.sourceSha256`, 'is required for PASS'); }
+		const syntheticDerivative = family.synthetic && (isGlb || id === 'xkt');
+		if (family.sourceStatus !== 'PASS' && !syntheticDerivative) c.add(`${path}.status`, 'cannot PASS without a PASS source SKP identity');
+		if (sourceSha === null) { if (!syntheticDerivative) c.add(`${path}.sourceSha256`, 'is required for PASS'); }
 		else if (family.sourceSha && sourceSha !== family.sourceSha) c.add(`${path}.sourceSha256`, 'does not match the family source SKP SHA-256 (mismatched provenance)');
 		else if (!family.sourceSha) c.add(`${path}.sourceSha256`, 'cannot be set without a source SKP identity in the family');
 		if (record.producer === null) c.add(`${path}.producer`, 'is required for PASS');
@@ -224,7 +234,16 @@ function condition(c: Collector, value: unknown, path: string, id: ConditionId, 
 				if (!Array.isArray(comp.effectiveOperations) || !comp.effectiveOperations.length) c.add(`${path}.compression.effectiveOperations`, 'must state the operations actually applied');
 			}
 		}
-	} else if (status === 'PASS') {
+	} else if (id === 'xkt' && status === 'PASS') {
+		const lineage = c.record(record.lineage, `${path}.lineage`, ['parentCondition', 'parentSha256']);
+		if (lineage) {
+			if (lineage.parentCondition !== 'glb-standard') c.add(`${path}.lineage.parentCondition`, 'must be glb-standard');
+			const parent = c.sha(lineage.parentSha256, `${path}.lineage.parentSha256`);
+			if (standard.status !== 'PASS' || !standard.artifact) c.add(`${path}.lineage`, 'requires a PASS Standard GLB');
+			else if (parent && parent !== standard.artifact.sha256) c.add(`${path}.lineage.parentSha256`, 'does not match this family’s Standard GLB');
+		}
+		if (producer?.recipeId !== XKT_RECIPE_ID) c.add(`${path}.producer.recipeId`, `must be ${XKT_RECIPE_ID}`);
+	} else if (format === 'bomc-1.2' && status === 'PASS') {
 		if (record.lineage !== null) c.add(`${path}.lineage`, 'BOMC rows bind to the source SKP through sourceSha256, not to a GLB');
 		if (record.compression !== null) c.add(`${path}.compression`, 'BOMC rows do not use GLB compression');
 		if (producer && producer.name !== 'BOMC') c.add(`${path}.producer.name`, 'must be BOMC');
@@ -276,7 +295,7 @@ export function validateManifest(input: unknown, requireResearchMeshopt = false)
 		const artifactShas = new Map<string, string>();
 		root.families.forEach((value, index) => {
 			const path = `$.families[${index}]`;
-			const family = c.record(value, path, ['familyId', 'modelLabel', 'permission', 'source', 'scene', 'conditions']);
+			const family = c.record(value, path, ['familyId', 'modelLabel', 'permission', 'source', 'scene', 'conditions'], ['externalComparators']);
 			if (!family) return;
 			const id = c.string(family.familyId, `${path}.familyId`, ID);
 			if (id) { if (familyIds.has(id)) c.add(`${path}.familyId`, 'duplicate family id'); familyIds.add(id); }
@@ -323,12 +342,29 @@ export function validateManifest(input: unknown, requireResearchMeshopt = false)
 			const standardStatus = standardRecord ? c.status(standardRecord.status, `${path}.conditions.glb-standard.status`) : null;
 			const standardArtifact = standardRecord && standardRecord.artifact !== null && isRecord(standardRecord.artifact) && typeof standardRecord.artifact.sha256 === 'string' && SHA256_PATTERN.test(standardRecord.artifact.sha256)
 				? standardRecord.artifact as unknown as Artifact : null;
+			const sourceIdentity = { sourceSha, sourceStatus, synthetic: permission?.status === 'public-synthetic' };
+			const standard = { artifact: standardArtifact, status: standardStatus };
+			const checkArtifact = (art: Artifact | null, name: string, field: string) => {
+				if (!art) return;
+				const previous = artifactShas.get(art.sha256);
+				if (previous) c.add(`${field}.artifact.sha256`, `duplicate artifact hash; already recorded by ${previous}`);
+				else artifactShas.set(art.sha256, `${id ?? path}/${name}`);
+			};
 			for (const conditionId of CONDITION_IDS) {
-				const art = condition(c, conditions[conditionId], `${path}.conditions.${conditionId}`, conditionId, root as Json, { sourceSha, sourceStatus, synthetic: isRecord(family.permission) && family.permission.status === 'public-synthetic' }, { artifact: standardArtifact, status: standardStatus }, requireResearchMeshopt);
-				if (art) {
-					const previous = artifactShas.get(art.sha256);
-					if (previous) c.add(`${path}.conditions.${conditionId}.artifact.sha256`, `duplicate artifact hash; already recorded by ${previous}`);
-					else artifactShas.set(art.sha256, `${id ?? path}/${conditionId}`);
+				const field = `${path}.conditions.${conditionId}`;
+				checkArtifact(condition(c, conditions[conditionId], field, conditionId, root, sourceIdentity, standard, requireResearchMeshopt), conditionId, field);
+			}
+			if (family.externalComparators !== undefined) {
+				const field = `${path}.externalComparators`;
+				const comparators = c.record(family.externalComparators, field, [], ['xkt', 'sketchupWeb']);
+				if (comparators && Object.hasOwn(comparators, 'xkt')) {
+					const xktPath = `${field}.xkt`;
+					checkArtifact(condition(c, comparators.xkt, xktPath, 'xkt', root, sourceIdentity, standard, requireResearchMeshopt), 'xkt', xktPath);
+				}
+				if (comparators && Object.hasOwn(comparators, 'sketchupWeb')) {
+					const webPath = `${field}.sketchupWeb`;
+					const web = c.record(comparators.sketchupWeb, webPath, ['status', 'reason', 'trials']);
+					if (web) gate(c, web, `${webPath}.loading`, web.status as Status);
 				}
 			}
 		});
