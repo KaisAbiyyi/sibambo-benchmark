@@ -40,6 +40,10 @@ const strings = (value: unknown, label: string): string[] => {
 
 /** Strict binary glTF 2.0 container check. Throws GlbError with a stable code; never trusts declared sizes. */
 export function parseGlb(bytes: Uint8Array): GlbSummary {
+	return readGlb(bytes).summary;
+}
+
+export function readGlb(bytes: Uint8Array): { summary: GlbSummary; json: Json; bin: Uint8Array | null } {
 	if (bytes.byteLength < 20) throw new GlbError('truncated', 'File is shorter than a GLB header and one chunk header.');
 	if (bytes.byteLength > MAX_GLB_BYTES) throw new GlbError('too-large', 'GLB exceeds the 2 GiB container limit.');
 	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -114,7 +118,7 @@ export function parseGlb(bytes: Uint8Array): GlbSummary {
 	});
 
 	const meshes = list(json.meshes);
-	return {
+	const summary: GlbSummary = {
 		bytes: bytes.byteLength, sha256: sha256Hex(bytes), version: 2,
 		generator: typeof asset.generator === 'string' ? asset.generator : null,
 		extensionsUsed, extensionsRequired,
@@ -131,6 +135,7 @@ export function parseGlb(bytes: Uint8Array): GlbSummary {
 			meshopt: extensionsUsed.includes(MESHOPT_EXTENSION), draco: extensionsUsed.includes(DRACO_EXTENSION), quantization: extensionsUsed.includes(QUANTIZATION_EXTENSION)
 		}
 	};
+	return { summary, json, bin };
 }
 
 export function isSha256(value: unknown): value is string {

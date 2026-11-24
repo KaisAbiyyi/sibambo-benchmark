@@ -4,7 +4,8 @@
 
 | Package | Version | Role |
 |---|---|---|
-| `@gltf-transform/cli` | 4.5.1 | The only tool that produces derivatives (`copy`, `meshopt`, `draco`) |
+| `@gltf-transform/cli` | 4.5.1 | IO control, supplementary or legacy Meshopt, and Draco |
+| `gltfpack` | 1.2 | WP3 research Meshopt, Windows executable SHA-256 `ff64f45e84aac9a1f58880e40934b3f29277413e2d0b3ed257322261ec021d2b` |
 | `@gltf-transform/core` / `functions` / `extensions` | 4.5.1 | Same release line; used to decode and measure |
 | `meshoptimizer` | 1.2.0 | Meshopt encoder (CLI) and decoder (measurement) |
 | `draco3dgltf` | 1.5.7 | Draco encoder (CLI) and decoder (measurement) |
@@ -18,7 +19,8 @@ The dedicated commands are **not compression-only**. The generic `optimize` comm
 | Step | CLI command | What the pinned code applies |
 |---|---|---|
 | IO control | `copy` | Parse to glTF-Transform's document and serialize again. No intentional change. Recorded so the IO effect can be separated from the compression effect. |
-| Meshopt | `meshopt` (`--level high`, all quantize flags explicit) | `meshopt()` is a wrapper over `reorder(target: size)` → `quantize()` → `EXT_meshopt_compression`. Vertex and index order change; positions/texcoords/colors/weights are **quantized** and node transforms are rewritten to compensate (`KHR_mesh_quantization`); at level `high` the extension uses the lossy `FILTER` method for normals. |
+| Research Meshopt | gltfpack `-cc -kn -km -ke -vpf -vtf -vn 10 -vc 8` | Requires `EXT_meshopt_compression` and compressed mesh streams. POSITION and TEXCOORD accessors remain FLOAT. The EXPONENTIAL filter can still alter their values. |
+| Supplementary or legacy Meshopt | glTF-Transform `meshopt` (`--level high`, all quantize flags explicit) | `meshopt()` is a wrapper over `reorder(target: size)` → `quantize()` → `EXT_meshopt_compression`. Vertex and index order change. Positions, texcoords, colors, and weights are quantized and node transforms can change to compensate. At level `high` the extension uses the lossy `FILTER` method for normals. |
 | Draco | `draco` (`--method edgebreaker`, all quantize flags explicit) | `KHR_draco_mesh_compression` with encoder quantization (`DRACO_DEFAULTS`: position 14, normal 10, color 8, texcoord 12, generic 12 bits). Edgebreaker may change triangle and vertex order. |
 
 Neither command touches texture images. That is **verified per file** (SHA-256 of every embedded image before and after), not assumed.
@@ -36,6 +38,14 @@ Fail-closed rules before and after conversion:
 * the output directory must differ from the Standard's directory;
 * a non-zero exit, a missing output, an unreadable output, a missing expected extension, an unrelated compression extension, or an output byte-identical to the Standard (a no-op) marks the step `FAIL` and no manifest condition can be produced from it;
 * resume (`SKIPPED_RESUMED`) is allowed only when the input hash, the flags and the output hash all still match the previous receipt; `--force` rebuilds everything.
+
+### WP3 research CLI
+
+`convert --steps meshopt --gltfpack <pinned-executable>` checks the executable digest before spawning. Use `SIB_GLTFPACK` when the flag is absent. Missing or drifting binaries, failures, timeouts, invalid output and uncompressed substitutes fail the step and produce no research manifest fragment. A fresh staged output is promoted after validation. Research Meshopt is always rebuilt. Receipts bind the pinned encoder, command, Standard hash, derivative hash and decoded stream totals.
+
+Use `--steps meshopt-gt` for a separate supplementary file or `--legacy-meshopt` when explicitly reproducing the historical CLI and its original manifest fragment. GlTF-Transform historically produced genuinely compressed Meshopt with quantized geometry. The `sample` command continues to reproduce that historical synthetic evidence.
+
+Use `validate <manifest> --research --root <artifact-dir> --measure` for the WP3 manifest. Its PASS Meshopt rows require the exact gltfpack recipe and encoder digest. A research artifact is always checked against its verified Standard parent, the byte ranges backing its required compressed views, and the decoded geometry. The `--measure` flag additionally reports the existing fidelity metrics.
 
 ## Measured fidelity (never inferred)
 

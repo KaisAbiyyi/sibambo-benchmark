@@ -13,9 +13,11 @@ import { verifyFiles } from './verify';
 
 const USAGE = `sibambo glb-baselines
 
-  validate <manifest.json> [--root <artifact dir>] [--measure]
-  evidence <manifest.json> --out <dir> [--root <artifact dir>] [--measure]
-  convert  --standard <file.glb> --out-dir <dir> [--steps copy,meshopt,draco] [--force] [--manifest-prefix derived/]
+  validate <manifest.json> [--root <artifact dir>] [--measure] [--research]
+  evidence <manifest.json> --out <dir> [--root <artifact dir>] [--measure] [--research]
+  convert  --standard <file.glb> --out-dir <dir> [--steps copy,meshopt,meshopt-gt,draco]
+           [--gltfpack <file> | --legacy-meshopt] [--timeout-ms <n>] [--force] [--manifest-prefix derived/]
+           (meshopt requires pinned gltfpack through --gltfpack or SIB_GLTFPACK by default; legacy is explicit)
   plan     --families a,b --seed <int> --out <dir> [--trials 5] [--allow-fewer]
            (writes trial-plan.json, trial-sheet.csv, review-sheet.csv and the blinding-key.csv/json to keep from reviewers)
   sizes    <file...>          (raw, gzip level 9 and brotli quality 11 bytes, as JSON lines)
@@ -41,12 +43,12 @@ function parse(argv: string[]) {
 const str = (flags: Map<string, string | true>, name: string) => { const value = flags.get(name); return typeof value === 'string' ? value : undefined; };
 function usage(message?: string): never { if (message) console.error(message + '\n'); console.error(USAGE); process.exit(2); }
 
-function loadManifest(path: string | undefined): Manifest | null {
+function loadManifest(path: string | undefined, research: boolean): Manifest | null {
 	if (!path) usage('Missing manifest path.');
 	let input: unknown;
 	try { input = JSON.parse(readFileSync(path, 'utf8')); }
 	catch (error) { console.error(`Cannot read ${path} as JSON: ${(error as Error).message}`); return null; }
-	const result = validateManifest(input);
+	const result = validateManifest(input, research);
 	if (!result.ok) {
 		console.error(`FAIL ${path}: ${result.errors.length} validation error(s)`);
 		for (const error of result.errors) console.error(`  ${error.path}: ${error.message}`);
@@ -59,10 +61,11 @@ const [command, ...rest] = process.argv.slice(2);
 const { flags, positional } = parse(rest);
 
 if (command === 'validate') {
-	const manifest = loadManifest(positional[0]);
+	const root = str(flags, 'root');
+	if (flags.has('research') && !root) usage('--research requires --root for artifact verification.');
+	const manifest = loadManifest(positional[0], flags.has('research'));
 	if (!manifest) process.exit(1);
 	console.log(`PASS manifest schema and cross-field rules (${manifest.families.length} families)`);
-	const root = str(flags, 'root');
 	if (root) {
 		const checks = await verifyFiles(manifest, root, flags.has('measure'));
 		for (const check of checks) if (check.status !== 'NOT_RUN') console.log(`${check.status.padEnd(7)} ${check.familyId}/${check.condition}: ${check.reason}`);
@@ -70,9 +73,11 @@ if (command === 'validate') {
 	} else console.log('NOT_RUN artifact files (no --root supplied)');
 } else if (command === 'evidence') {
 	const out = str(flags, 'out') ?? usage('Missing --out.');
-	const manifest = loadManifest(positional[0]);
+	const root = str(flags, 'root');
+	if (flags.has('research') && !root) usage('--research requires --root for artifact verification.');
+	const manifest = loadManifest(positional[0], flags.has('research'));
 	if (!manifest) process.exit(1);
-	const checks = str(flags, 'root') ? await verifyFiles(manifest, str(flags, 'root')!, flags.has('measure')) : [];
+	const checks = root ? await verifyFiles(manifest, root, flags.has('measure')) : [];
 	const evidence = buildEvidence(manifest, checks);
 	mkdirSync(out, { recursive: true });
 	writeFileSync(join(out, 'evidence.json'), JSON.stringify(evidence, null, 2) + '\n');
@@ -83,7 +88,18 @@ if (command === 'validate') {
 	const standard = str(flags, 'standard') ?? usage('Missing --standard.');
 	const outDir = str(flags, 'out-dir') ?? usage('Missing --out-dir.');
 	const steps = (str(flags, 'steps') ?? 'copy,meshopt,draco').split(',').filter(Boolean) as Step[];
-	const receipt = await convertStandard({ standardPath: standard, outDir, steps, force: flags.has('force') });
+	if (!steps.length) usage('At least one conversion step is required.');
+	if (new Set(steps).size !== steps.length) usage('Each conversion step may be listed only once.');
+	const gltfpack = str(flags, 'gltfpack');
+	const legacy = flags.has('legacy-meshopt');
+	if (legacy && flags.get('legacy-meshopt') !== true) usage('--legacy-meshopt does not take a value.');
+	if (flags.has('gltfpack') && (!gltfpack?.trim() || legacy)) usage('--gltfpack requires a file and cannot be combined with --legacy-meshopt.');
+	const timeout = str(flags, 'timeout-ms');
+	if (flags.has('timeout-ms') && (timeout === undefined || !/^\d+$/.test(timeout))) usage('--timeout-ms requires a positive integer.');
+	const receipt = await convertStandard({
+		standardPath: standard, outDir, steps, force: flags.has('force'), researchMeshopt: !legacy, gltfpack,
+		timeoutMs: timeout === undefined ? undefined : Number(timeout)
+	});
 	for (const step of receipt.steps) {
 		const detail = step.output ? `${step.output.bytes} B ratio=${step.ratioToStandard?.toFixed(3)} exactGeometry=${step.effects.geometryExactVsStandard} sha256=${step.output.sha256}` : step.reason;
 		console.log(`${step.status.padEnd(15)} ${step.step.padEnd(8)} ${detail}`);

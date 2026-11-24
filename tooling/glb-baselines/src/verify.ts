@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { compareGeometry, summarizeGeometry, type GeometryComparison } from './geometry';
-import { DRACO_EXTENSION, GlbError, MESHOPT_EXTENSION, QUANTIZATION_EXTENSION, parseGlb } from './glb';
+import { DRACO_EXTENSION, GlbError, MESHOPT_EXTENSION, QUANTIZATION_EXTENSION, readGlb, type GlbSummary } from './glb';
 import { sha256Hex } from './hash';
 import { CONDITION_IDS, type ConditionId, type Manifest, type Status } from './manifest';
+import { RESEARCH_MESHOPT_ID } from './meshopt-recipe';
+import { validateResearchMeshopt } from './research-meshopt';
 
 export type FileCheck = { familyId: string; condition: ConditionId; status: Status; reason: string; measured?: GeometryComparison };
 
@@ -19,6 +21,7 @@ export async function verifyFiles(manifest: Manifest, root: string | null, measu
 	const base = root ? resolve(root) : null;
 	for (const family of manifest.families) {
 		let standardBytes: Uint8Array | null = null;
+		let standardSummary: GlbSummary | null = null;
 		for (const id of CONDITION_IDS) {
 			const condition = family.conditions[id];
 			const push = (status: Status, reason: string, measured?: GeometryComparison) => checks.push({ familyId: family.familyId, condition: id, status, reason, measured });
@@ -35,17 +38,27 @@ export async function verifyFiles(manifest: Manifest, root: string | null, measu
 				continue;
 			}
 			try {
-				const summary = parseGlb(bytes);
+				const layout = readGlb(bytes);
+				const { summary } = layout;
 				const compressed = [MESHOPT_EXTENSION, DRACO_EXTENSION, QUANTIZATION_EXTENSION].filter((name) => summary.extensionsUsed.includes(name));
 				if (id === 'glb-standard') {
 					if (compressed.length) { push('FAIL', `Standard GLB uses ${compressed.join(', ')}.`); continue; }
 					standardBytes = bytes;
+					standardSummary = summary;
 					push('PASS', 'Hash matches and the Standard GLB is an uncompressed, unquantized, valid container.');
 					continue;
 				}
 				const recorded = [...(condition.compression?.extensionsObserved ?? [])].sort();
 				if (JSON.stringify(recorded) !== JSON.stringify([...summary.extensionsUsed].sort())) { push('FAIL', 'Recorded extensionsObserved differ from the extensions declared in the file.'); continue; }
-				if (measure && standardBytes) push('PASS', 'Hash matches, extensions match, geometry measured against the Standard GLB.', compareGeometry(await summarizeGeometry(standardBytes), await summarizeGeometry(bytes)));
+				if (id === 'glb-meshopt' && condition.compression?.recipeId === RESEARCH_MESHOPT_ID) {
+					if (!standardSummary || !standardBytes || condition.lineage?.parentSha256 !== standardSummary.sha256) {
+						push('FAIL', 'Research Meshopt requires the verified Standard parent.');
+						continue;
+					}
+					const { geometry, payload } = await validateResearchMeshopt(bytes, layout, standardSummary);
+					push('PASS', `Hash and profile match. Decoded ${payload.compressedViews} Meshopt views (${payload.encodedBytes} encoded bytes).`,
+						measure ? compareGeometry(await summarizeGeometry(standardBytes), geometry) : undefined);
+				} else if (measure && standardBytes) push('PASS', 'Hash matches, extensions match, geometry measured against the Standard GLB.', compareGeometry(await summarizeGeometry(standardBytes), await summarizeGeometry(bytes)));
 				else push('PASS', 'Hash matches and the extensions agree with the manifest.');
 			} catch (error) {
 				push('FAIL', `GLB rejected (${error instanceof GlbError ? error.code : 'error'}): ${(error as Error).message}`);

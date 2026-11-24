@@ -1,3 +1,5 @@
+import { GLTFPACK_PIN, RESEARCH_MESHOPT_ID, RESEARCH_MESHOPT_RECIPE } from './meshopt-recipe';
+
 // Browser-safe contract: keep runtime hashing and GLB IO outside this validator.
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const DRACO_EXTENSION = 'KHR_draco_mesh_compression';
@@ -133,7 +135,7 @@ function gate(c: Collector, value: unknown, path: string, conditionStatus: Statu
 	} else if (path.endsWith('.loading') && status === 'PASS') c.add(`${path}.status`, 'PASS requires recorded trials');
 }
 
-function condition(c: Collector, value: unknown, path: string, id: ConditionId, manifest: Json, family: { sourceSha: string | null; sourceStatus: Status | null; synthetic: boolean }, standard: { artifact: Artifact | null; status: Status | null }) {
+function condition(c: Collector, value: unknown, path: string, id: ConditionId, manifest: Json, family: { sourceSha: string | null; sourceStatus: Status | null; synthetic: boolean }, standard: { artifact: Artifact | null; status: Status | null }, requireResearchMeshopt: boolean) {
 	const keys = ['status', 'reason', 'format', 'profile', 'artifact', 'sourceSha256', 'producer', 'lineage', 'compression', 'texture', 'gates'];
 	const record = c.record(value, path, keys);
 	if (!record) return null;
@@ -196,6 +198,16 @@ function condition(c: Collector, value: unknown, path: string, id: ConditionId, 
 			const comp = c.record(record.compression, `${path}.compression`, ['recipeId', 'tool', 'version', 'command', 'args', 'effectiveOperations', 'extensionsObserved']);
 			if (comp) {
 				const recipe = typeof comp.recipeId === 'string' ? conversionRecipes[comp.recipeId] : undefined;
+				const research = requireResearchMeshopt || comp.recipeId === RESEARCH_MESHOPT_ID || producer?.recipeId === RESEARCH_MESHOPT_ID;
+				if (id === 'glb-meshopt' && research) {
+					if (comp.recipeId !== RESEARCH_MESHOPT_ID || !recipe || canonical(recipe) !== canonical(RESEARCH_MESHOPT_RECIPE)) {
+						c.add(`${path}.compression.recipeId`, 'research Meshopt requires the canonical pinned gltfpack recipe.');
+					}
+					if (producer?.recipeId !== RESEARCH_MESHOPT_ID || producer.name !== RESEARCH_MESHOPT_RECIPE.tool ||
+						producer.version !== GLTFPACK_PIN.version || !isRecord(producer.options) || producer.options.encoderSha256 !== GLTFPACK_PIN.sha256) {
+						c.add(`${path}.producer`, 'research Meshopt requires pinned gltfpack encoder provenance.');
+					}
+				}
 				if (!recipe) c.add(`${path}.compression.recipeId`, 'must reference a conversionRecipes entry');
 				else {
 					if (recipe.command !== command || comp.command !== command) c.add(`${path}.compression.command`, `must be the dedicated ${command} command`);
@@ -231,7 +243,7 @@ function condition(c: Collector, value: unknown, path: string, id: ConditionId, 
 	return art;
 }
 
-export function validateManifest(input: unknown): ValidationResult {
+export function validateManifest(input: unknown, requireResearchMeshopt = false): ValidationResult {
 	const c = new Collector();
 	const root = c.record(input, '$', ['schema', 'corpus', 'exportRecipes', 'conversionRecipes', 'families']);
 	if (!root) return { ok: false, errors: c.errors };
@@ -312,7 +324,7 @@ export function validateManifest(input: unknown): ValidationResult {
 			const standardArtifact = standardRecord && standardRecord.artifact !== null && isRecord(standardRecord.artifact) && typeof standardRecord.artifact.sha256 === 'string' && SHA256_PATTERN.test(standardRecord.artifact.sha256)
 				? standardRecord.artifact as unknown as Artifact : null;
 			for (const conditionId of CONDITION_IDS) {
-				const art = condition(c, conditions[conditionId], `${path}.conditions.${conditionId}`, conditionId, root as Json, { sourceSha, sourceStatus, synthetic: isRecord(family.permission) && family.permission.status === 'public-synthetic' }, { artifact: standardArtifact, status: standardStatus });
+				const art = condition(c, conditions[conditionId], `${path}.conditions.${conditionId}`, conditionId, root as Json, { sourceSha, sourceStatus, synthetic: isRecord(family.permission) && family.permission.status === 'public-synthetic' }, { artifact: standardArtifact, status: standardStatus }, requireResearchMeshopt);
 				if (art) {
 					const previous = artifactShas.get(art.sha256);
 					if (previous) c.add(`${path}.conditions.${conditionId}.artifact.sha256`, `duplicate artifact hash; already recorded by ${previous}`);

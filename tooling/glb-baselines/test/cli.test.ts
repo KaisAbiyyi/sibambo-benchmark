@@ -66,7 +66,7 @@ describe('command line', () => {
 	test('convert, validate --root and plan work end to end on the synthetic fixture', async () => {
 		const { conversion } = await fiveWayManifest();
 		const dir = tmp();
-		const result = run('convert', '--standard', conversion.standardPath, '--out-dir', join(dir, 'derived'), '--steps', 'meshopt,draco');
+		const result = run('convert', '--standard', conversion.standardPath, '--out-dir', join(dir, 'derived'), '--steps', 'meshopt,draco', '--legacy-meshopt');
 		expect(result.code).toBe(0);
 		expect(result.out).toContain('overall PASS');
 		const fragments = JSON.parse(readFileSync(join(dir, 'derived', 'standard.manifest-fragments.json'), 'utf8'));

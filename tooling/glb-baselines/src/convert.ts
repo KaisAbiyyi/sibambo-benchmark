@@ -1,12 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { compareGeometry, summarizeGeometry, type GeometryComparison } from './geometry';
-import { DRACO_EXTENSION, GlbError, MESHOPT_EXTENSION, QUANTIZATION_EXTENSION, parseGlb, type GlbSummary } from './glb';
+import { DRACO_EXTENSION, GlbError, MESHOPT_EXTENSION, QUANTIZATION_EXTENSION, parseGlb, readGlb, type GlbSummary } from './glb';
 import { sha256Hex } from './hash';
 import type { Artifact, Condition, ConversionRecipe } from './manifest';
+import { GLTFPACK_PIN, RESEARCH_MESHOPT_ID, RESEARCH_MESHOPT_RECIPE } from './meshopt-recipe';
+import { validateResearchMeshopt } from './research-meshopt';
 
 /**
  * Pinned glTF-Transform conversion. Only the dedicated `copy`, `meshopt` and `draco` commands are allowed; the generic
@@ -20,8 +22,9 @@ export const PINNED = {
 	'@gltf-transform/cli': '4.5.1', '@gltf-transform/core': '4.5.1', '@gltf-transform/extensions': '4.5.1', '@gltf-transform/functions': '4.5.1',
 	draco3dgltf: '1.5.7', meshoptimizer: '1.2.0'
 } as const;
-export type Step = 'copy' | 'meshopt' | 'draco';
-export const STEP_OUTPUT: Record<Step, string> = { copy: 'roundtrip-control', meshopt: 'meshopt', draco: 'draco' };
+export type Step = 'copy' | 'meshopt' | 'meshopt-gt' | 'draco';
+export const STEP_OUTPUT: Record<Step, string> = { copy: 'roundtrip-control', meshopt: 'meshopt', 'meshopt-gt': 'meshopt-gt', draco: 'draco' };
+export const CONVERSION_TIMEOUT_MS = 1_800_000;
 
 const QUANTIZE_FLAGS = ['--quantize-position', '14', '--quantize-normal', '10', '--quantize-texcoord', '12', '--quantize-color', '8'];
 export const DEFAULT_RECIPES: Record<string, ConversionRecipe> = {
@@ -47,9 +50,37 @@ export const DEFAULT_RECIPES: Record<string, ConversionRecipe> = {
 		]
 	}
 };
-export const STEP_RECIPE: Record<Step, string> = { copy: 'gltf-transform-copy-control', meshopt: 'gltf-transform-meshopt-default', draco: 'gltf-transform-draco-default' };
+export const STEP_RECIPE: Record<Step, string> = { copy: 'gltf-transform-copy-control', meshopt: 'gltf-transform-meshopt-default', 'meshopt-gt': 'gltf-transform-meshopt-default', draco: 'gltf-transform-draco-default' };
 
-export type Runner = (command: Step, input: string, output: string, args: string[]) => { status: number | null; stdout: string; stderr: string; command: string[] };
+type ChildResult = { status: number | null; stdout: string; stderr: string; timedOut?: boolean; failure?: string };
+type Run = ChildResult & { command: string[]; encoderSha256?: string };
+export type Runner = (command: Step, input: string, output: string, args: string[], timeoutMs?: number) => Run;
+type ResearchDependencies = { hashFile: (file: string) => string; spawn: (file: string, args: string[], timeoutMs: number) => ChildResult };
+
+const runChild: ResearchDependencies['spawn'] = (file, argv, timeout) => {
+	const result = spawnSync(file, argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout });
+	return {
+		status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '',
+		timedOut: (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT',
+		failure: result.error?.message ?? (result.signal ? `Tool terminated by ${result.signal}.` : undefined)
+	};
+};
+const researchDependencies: ResearchDependencies = { hashFile: (file) => sha256Hex(new Uint8Array(readFileSync(file))), spawn: runChild };
+
+function runResearchMeshopt(supplied: string | undefined, input: string, output: string, timeout: number, deps: ResearchDependencies): Run {
+	const result: Run = { status: null, stdout: '', stderr: '', command: [] };
+	if (!supplied?.trim()) return { ...result, failure: 'gltfpack binary not provided' };
+	const binary = resolve(supplied);
+	const flags = RESEARCH_MESHOPT_RECIPE.args;
+	result.command = ['gltfpack', '-i', basename(input), '-o', basename(output), ...flags];
+	try {
+		result.encoderSha256 = deps.hashFile(binary);
+		if (result.encoderSha256 !== GLTFPACK_PIN.sha256) return { ...result, failure: 'Toolchain drift: gltfpack binary SHA-256 does not match the pin.' };
+		return { ...result, ...deps.spawn(binary, ['-i', resolve(input), '-o', output, ...flags], timeout) };
+	} catch (error) {
+		return { ...result, failure: `gltfpack could not run: ${(error as Error).message}` };
+	}
+}
 
 export function toolchainVersions(): Record<string, string> {
 	const require = createRequire(import.meta.url);
@@ -63,12 +94,11 @@ export function assertPinnedToolchain(versions = toolchainVersions()) {
 	if (drift.length) throw new Error('Toolchain drift; refusing to convert:\n  ' + drift.join('\n  '));
 }
 
-export const defaultRunner: Runner = (command, input, output, args) => {
+export const defaultRunner: Runner = (command, input, output, args, timeoutMs = CONVERSION_TIMEOUT_MS) => {
 	const require = createRequire(import.meta.url);
 	const cli = join(dirname(require.resolve('@gltf-transform/cli/package.json')), 'bin', 'cli.js');
 	const argv = [cli, command, input, output, ...args];
-	const result = spawnSync('node', argv, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-	return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? result.error?.message ?? '', command: ['node', '@gltf-transform/cli/bin/cli.js', command, basename(input), basename(output), ...args] };
+	return { ...runChild('node', argv, timeoutMs), command: ['node', '@gltf-transform/cli/bin/cli.js', command, basename(input), basename(output), ...args] };
 };
 
 type Slim = Omit<GeometryComparison, 'reference' | 'candidate'> & { reference: GeometryComparison['reference']; candidate: GeometryComparison['candidate'] };
@@ -77,6 +107,9 @@ export type StepReceipt = {
 	durationMs: number | null; exitCode: number | null; stderrTail: string;
 	output: Artifact | null; extensionsObserved: string[]; quantizationObserved: boolean;
 	ratioToStandard: number | null; comparisonToStandard: Slim | null; comparisonToControl: Slim | null;
+	timedOut?: boolean;
+	encoderSha256?: string;
+	meshoptPayload?: Awaited<ReturnType<typeof validateResearchMeshopt>>['payload'];
 	effects: { geometryExactVsStandard: 'PASS' | 'FAIL' | 'NOT_RUN'; texturesByteIdentical: boolean | null; nodeLocalTransformsUnchanged: boolean | null; compressionOnly: false };
 };
 export type ConversionReceipt = {
@@ -91,15 +124,22 @@ export function assertConvertibleStandard(summary: GlbSummary) {
 	if (!summary.counts.meshes) throw new Error('The Standard GLB has no meshes.');
 }
 
-export type ConvertOptions = { standardPath: string; outDir: string; steps?: Step[]; force?: boolean; runner?: Runner; recipes?: Record<string, ConversionRecipe> };
+export type ConvertOptions = {
+	standardPath: string; outDir: string; steps?: Step[]; force?: boolean; runner?: Runner;
+	recipes?: Record<string, ConversionRecipe>; researchMeshopt?: boolean; gltfpack?: string; timeoutMs?: number;
+};
 
-export async function convertStandard(options: ConvertOptions): Promise<ConversionReceipt> {
+export async function convertStandard(options: ConvertOptions, deps = researchDependencies): Promise<ConversionReceipt> {
 	const { standardPath, outDir, force = false, runner = defaultRunner } = options;
 	const steps = options.steps ?? ['copy', 'meshopt', 'draco'];
 	const recipes = options.recipes ?? DEFAULT_RECIPES;
 	const versions = toolchainVersions();
 	assertPinnedToolchain(versions);
-	if (steps.some((step) => !(step in STEP_OUTPUT))) throw new Error('Only the copy, meshopt and draco commands are supported; generic optimize is refused.');
+	if (steps.some((step) => !Object.hasOwn(STEP_OUTPUT, step))) throw new Error('Only copy, meshopt, meshopt-gt and draco are supported; generic optimize is refused.');
+	const timeoutMs = options.timeoutMs ?? CONVERSION_TIMEOUT_MS;
+	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > CONVERSION_TIMEOUT_MS) {
+		throw new Error(`Conversion timeout must be between 1 and ${CONVERSION_TIMEOUT_MS} ms.`);
+	}
 	const bytes = new Uint8Array(readFileSync(standardPath));
 	let summary: GlbSummary;
 	try { summary = parseGlb(bytes); }
@@ -115,49 +155,69 @@ export async function convertStandard(options: ConvertOptions): Promise<Conversi
 	const receipts: StepReceipt[] = [];
 
 	for (const step of steps) {
-		const recipeId = STEP_RECIPE[step];
-		const recipe = recipes[recipeId];
-		if (!recipe || recipe.command !== step) throw new Error(`Recipe ${recipeId} is missing or does not use the ${step} command.`);
+		const research = step === 'meshopt' && options.researchMeshopt === true;
+		const command = step === 'meshopt-gt' ? 'meshopt' : step;
+		const recipeId = research ? RESEARCH_MESHOPT_ID : STEP_RECIPE[step];
+		const recipe = research ? RESEARCH_MESHOPT_RECIPE : recipes[recipeId];
+		if (!recipe || recipe.command !== command) throw new Error(`Recipe ${recipeId} is missing or does not use the ${command} command.`);
 		const outName = `${stem}.${STEP_OUTPUT[step]}.glb`;
 		const outPath = join(outDir, outName);
 		const prior = previous?.input.sha256 === summary.sha256 ? previous.steps.find((item) => item.step === step) : undefined;
 		let receipt: StepReceipt | null = null;
-		if (!force && prior && prior.status !== 'FAIL' && prior.output && existsSync(outPath) && JSON.stringify(prior.command.slice(5)) === JSON.stringify(recipe.args) && sha256Hex(new Uint8Array(readFileSync(outPath))) === prior.output.sha256) {
+		if (!research && !force && prior?.recipeId === recipeId && prior.status !== 'FAIL' && prior.output && existsSync(outPath) && JSON.stringify(prior.command.slice(5)) === JSON.stringify(recipe.args) && sha256Hex(new Uint8Array(readFileSync(outPath))) === prior.output.sha256) {
 			receipt = { ...prior, status: 'SKIPPED_RESUMED' };
 		}
 		if (!receipt) {
-			const started = performance.now();
-			const run = runner(step, standardPath, outPath, recipe.args);
-			const durationMs = performance.now() - started;
-			const base: StepReceipt = {
-				step, recipeId, command: run.command, status: 'FAIL', reason: null, durationMs, exitCode: run.status, stderrTail: run.stderr.split('\n').slice(-12).join('\n'),
-				output: null, extensionsObserved: [], quantizationObserved: false, ratioToStandard: null, comparisonToStandard: null, comparisonToControl: null,
-				effects: { geometryExactVsStandard: 'NOT_RUN', texturesByteIdentical: null, nodeLocalTransformsUnchanged: null, compressionOnly: false }
-			};
-			writeFileSync(join(outDir, `${stem}.${STEP_OUTPUT[step]}.log`), `$ ${run.command.join(' ')}\nexit ${String(run.status)}\n--- stdout\n${run.stdout}\n--- stderr\n${run.stderr}\n`);
-			if (run.status !== 0 || !existsSync(outPath)) receipt = { ...base, reason: `Tool exited with ${String(run.status)}.` };
-			else {
-				const outBytes = new Uint8Array(readFileSync(outPath));
-				try {
-					const out = parseGlb(outBytes);
-					const wanted = step === 'meshopt' ? MESHOPT_EXTENSION : step === 'draco' ? DRACO_EXTENSION : null;
-					const unwanted = [MESHOPT_EXTENSION, DRACO_EXTENSION].filter((name) => name !== wanted);
-					const problems: string[] = [];
-					if (wanted && !out.extensionsUsed.includes(wanted)) problems.push(`output does not declare ${wanted}`);
-					if (unwanted.some((name) => out.extensionsUsed.includes(name))) problems.push('output declares an unrelated compression extension');
-					if (out.sha256 === summary.sha256 && step !== 'copy') problems.push('output is byte-identical to the Standard GLB');
-					const summarized = await summarizeGeometry(outBytes);
-					if (step === 'copy') control = summarized;
-					const toStandard = compareGeometry(standard, summarized);
-					receipt = {
-						...base, status: problems.length ? 'FAIL' : 'PASS', reason: problems.join('; ') || null,
-						output: { fileName: outName, sha256: out.sha256, bytes: out.bytes }, extensionsObserved: [...out.extensionsUsed].sort(), quantizationObserved: out.compression.quantization,
-						ratioToStandard: out.bytes / summary.bytes, comparisonToStandard: toStandard, comparisonToControl: step === 'copy' || !control ? null : compareGeometry(control, summarized),
-						effects: { geometryExactVsStandard: toStandard.exactGeometry, texturesByteIdentical: toStandard.texturesByteIdentical, nodeLocalTransformsUnchanged: toStandard.localTransformsEqual, compressionOnly: false }
-					};
-				} catch (error) {
-					receipt = { ...base, reason: `Output rejected (${error instanceof GlbError ? error.code : 'error'}): ${(error as Error).message}` };
+			const stagedDir = research ? mkdtempSync(join(outDir, '.meshopt-')) : null;
+			const childOutput = stagedDir ? resolve(stagedDir, outName) : outPath;
+			try {
+				const started = performance.now();
+				const run = research
+					? runResearchMeshopt(options.gltfpack ?? process.env.SIB_GLTFPACK, standardPath, childOutput, timeoutMs, deps)
+					: runner(command, standardPath, childOutput, recipe.args, timeoutMs);
+				const base: StepReceipt = {
+					step, recipeId, command: run.command, status: 'FAIL', reason: null, durationMs: performance.now() - started,
+					exitCode: run.status, stderrTail: run.stderr.split('\n').slice(-12).join('\n'),
+					output: null, extensionsObserved: [], quantizationObserved: false, ratioToStandard: null, comparisonToStandard: null, comparisonToControl: null,
+					...(run.encoderSha256 === undefined ? {} : { encoderSha256: run.encoderSha256 }),
+					...(run.timedOut ? { timedOut: true } : {}),
+					effects: { geometryExactVsStandard: 'NOT_RUN', texturesByteIdentical: null, nodeLocalTransformsUnchanged: null, compressionOnly: false }
+				};
+				writeFileSync(join(outDir, `${stem}.${STEP_OUTPUT[step]}.log`), `$ ${run.command.join(' ')}\nexit ${String(run.status)}\n--- stdout\n${run.stdout}\n--- stderr\n${run.stderr}\n`);
+				if (run.timedOut) receipt = { ...base, reason: `DNF: exceeded ${timeoutMs / 1000} s` };
+				else if (run.failure || run.status !== 0) receipt = { ...base, reason: run.failure ?? `Tool exited with ${String(run.status)}.` };
+				else if (!existsSync(childOutput)) receipt = { ...base, reason: 'Tool exited successfully without writing an output.' };
+				else {
+					try {
+						const outBytes = new Uint8Array(readFileSync(childOutput));
+						const layout = readGlb(outBytes);
+						const out = layout.summary;
+						const wanted = command === 'meshopt' ? MESHOPT_EXTENSION : command === 'draco' ? DRACO_EXTENSION : null;
+						const unwanted = [MESHOPT_EXTENSION, DRACO_EXTENSION].filter((name) => name !== wanted);
+						const problems: string[] = [];
+						if (wanted && !out.extensionsUsed.includes(wanted)) problems.push(`output does not declare ${wanted}`);
+						if (unwanted.some((name) => out.extensionsUsed.includes(name))) problems.push('output declares an unrelated compression extension');
+						if (out.sha256 === summary.sha256 && step !== 'copy') problems.push('output is byte-identical to the Standard GLB');
+						if (research && problems.length) throw new Error(problems.join('; '));
+						const validated = research ? await validateResearchMeshopt(outBytes, layout, summary) : null;
+						const summarized = validated?.geometry ?? await summarizeGeometry(outBytes);
+						if (step === 'copy') control = summarized;
+						const toStandard = compareGeometry(standard, summarized);
+						const toControl = step === 'copy' || !control ? null : compareGeometry(control, summarized);
+						if (validated) renameSync(childOutput, outPath);
+						receipt = {
+							...base, status: problems.length ? 'FAIL' : 'PASS', reason: problems.join('; ') || null,
+							output: { fileName: outName, sha256: out.sha256, bytes: out.bytes }, extensionsObserved: [...out.extensionsUsed].sort(), quantizationObserved: out.compression.quantization,
+							ratioToStandard: out.bytes / summary.bytes, comparisonToStandard: toStandard, comparisonToControl: toControl,
+							...(validated ? { meshoptPayload: validated.payload } : {}),
+							effects: { geometryExactVsStandard: toStandard.exactGeometry, texturesByteIdentical: validated ? true : toStandard.texturesByteIdentical, nodeLocalTransformsUnchanged: toStandard.localTransformsEqual, compressionOnly: false }
+						};
+					} catch (error) {
+						receipt = { ...base, reason: `Output rejected (${error instanceof GlbError ? error.code : 'error'}): ${(error as Error).message}` };
+					}
 				}
+			} finally {
+				if (stagedDir) rmSync(stagedDir, { recursive: true, force: true });
 			}
 		}
 		receipts.push(receipt);
@@ -175,13 +235,17 @@ export async function convertStandard(options: ConvertOptions): Promise<Conversi
 /** Manifest condition for a derivative, taken from a PASS step receipt. The parent hash is the Standard GLB's input hash; `fileNamePrefix` makes the recorded file name relative to the artifact root. */
 export function derivativeCondition(receipt: ConversionReceipt, step: 'meshopt' | 'draco', environment: Record<string, unknown> | null = null, fileNamePrefix = ''): Condition {
 	const item = receipt.steps.find((candidate) => candidate.step === step);
-	const recipe = DEFAULT_RECIPES[STEP_RECIPE[step]];
 	if (!item || item.status === 'FAIL' || !item.output) throw new Error(`No PASS ${step} step in the receipt.`);
+	const research = step === 'meshopt' && item.recipeId === RESEARCH_MESHOPT_ID;
+	if (research && (item.encoderSha256 !== GLTFPACK_PIN.sha256 || !item.meshoptPayload?.compressedViews)) {
+		throw new Error('Research Meshopt receipt lacks verified encoder or payload evidence.');
+	}
+	const recipe = research ? RESEARCH_MESHOPT_RECIPE : DEFAULT_RECIPES[STEP_RECIPE[step]];
 	return {
 		status: 'PASS', reason: null, format: 'glb', profile: 'standard', artifact: { ...item.output, fileName: fileNamePrefix + item.output.fileName }, sourceSha256: null,
-		producer: { name: 'gltf-transform', version: receipt.toolchain['@gltf-transform/cli'], recipeId: STEP_RECIPE[step], options: null, environment: environment ?? { ...receipt.environment } },
+		producer: { name: recipe.tool, version: recipe.version, recipeId: item.recipeId, options: research ? { encoderSha256: item.encoderSha256 } : null, environment: environment ?? { ...receipt.environment } },
 		lineage: { parentCondition: 'glb-standard', parentSha256: receipt.input.sha256 },
-		compression: { recipeId: STEP_RECIPE[step], tool: recipe.tool, version: recipe.version, command: step, args: recipe.args, effectiveOperations: recipe.effectiveOperations, extensionsObserved: item.extensionsObserved },
+		compression: { recipeId: item.recipeId, tool: recipe.tool, version: recipe.version, command: step, args: recipe.args, effectiveOperations: recipe.effectiveOperations, extensionsObserved: item.extensionsObserved },
 		texture: { processing: 'none', note: item.effects.texturesByteIdentical ? 'Image bytes verified identical to the Standard GLB.' : 'Image bytes differ from the Standard GLB; investigate before use.' },
 		gates: Object.fromEntries(['size', 'decodedGeometry', 'loading', 'rendering', 'analyticalPreservation', 'architectReview'].map((gate) => [gate, { status: 'NOT_RUN' as const, reason: 'Not yet measured.' }])) as Condition['gates']
 	};
