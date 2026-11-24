@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { convertStandard, derivativeCondition, type Step } from './convert';
+import { convertStandard, derivativeFragments, type ConversionReceipt, type Step } from './convert';
 import { buildEvidence, evidenceCsv } from './evidence';
 import { buildJsonSchema } from './json-schema';
 import { blindingKeyCsv, makeBlindingPlan, makeTrialPlan, reviewSheetCsv, trialSheetCsv } from './plan';
@@ -96,16 +96,25 @@ if (command === 'validate') {
 	if (flags.has('gltfpack') && (!gltfpack?.trim() || legacy)) usage('--gltfpack requires a file and cannot be combined with --legacy-meshopt.');
 	const timeout = str(flags, 'timeout-ms');
 	if (flags.has('timeout-ms') && (timeout === undefined || !/^\d+$/.test(timeout))) usage('--timeout-ms requires a positive integer.');
-	const receipt = await convertStandard({
-		standardPath: standard, outDir, steps, force: flags.has('force'), researchMeshopt: !legacy, gltfpack,
-		timeoutMs: timeout === undefined ? undefined : Number(timeout)
-	});
+	const prefix = str(flags, 'manifest-prefix') ?? '';
+	let receipt: ConversionReceipt;
+	try {
+		receipt = await convertStandard({
+			standardPath: standard, outDir, steps, force: flags.has('force'), researchMeshopt: !legacy, gltfpack,
+			timeoutMs: timeout === undefined ? undefined : Number(timeout), manifestPrefix: prefix
+		});
+	} catch (error) {
+		console.error((error as Error).message);
+		process.exit(1);
+	}
 	for (const step of receipt.steps) {
 		const detail = step.output ? `${step.output.bytes} B ratio=${step.ratioToStandard?.toFixed(3)} exactGeometry=${step.effects.geometryExactVsStandard} sha256=${step.output.sha256}` : step.reason;
 		console.log(`${step.status.padEnd(15)} ${step.step.padEnd(8)} ${detail}`);
 	}
-	const fragments = Object.fromEntries((['meshopt', 'draco'] as const).filter((step) => receipt.steps.some((item) => item.step === step && item.status !== 'FAIL')).map((step) => [`glb-${step}`, derivativeCondition(receipt, step, null, str(flags, 'manifest-prefix') ?? '')]));
-	writeFileSync(join(outDir, `${basename(standard).replace(/\.glb$/i, '')}.manifest-fragments.json`), JSON.stringify(fragments, null, 2) + '\n');
+	if (receipt.manifestFragments === undefined) {
+		const fragments = derivativeFragments(receipt, prefix);
+		writeFileSync(join(outDir, `${basename(standard).replace(/\.glb$/i, '')}.manifest-fragments.json`), JSON.stringify(fragments, null, 2) + '\n');
+	}
 	console.log(`overall ${receipt.overall}; parent (Standard GLB) sha256=${receipt.input.sha256}`);
 	if (receipt.overall === 'FAIL') process.exit(1);
 } else if (command === 'plan') {

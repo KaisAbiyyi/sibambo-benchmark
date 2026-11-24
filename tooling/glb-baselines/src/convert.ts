@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { arch, platform, release } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { compareGeometry, summarizeGeometry, type GeometryComparison } from './geometry';
@@ -116,6 +117,8 @@ export type ConversionReceipt = {
 	schema: 'sibambo-glb-conversion-receipt-v1'; input: Artifact & { generator: string | null; extensionsUsed: string[] };
 	toolchain: Record<string, string>; environment: { node: string; bun: string | null; platform: string; release: string; arch: string };
 	startedAt: string; steps: StepReceipt[]; overall: 'PASS' | 'FAIL';
+	attemptId?: string;
+	manifestFragments?: Record<string, Condition>;
 };
 
 export function assertConvertibleStandard(summary: GlbSummary) {
@@ -127,11 +130,69 @@ export function assertConvertibleStandard(summary: GlbSummary) {
 export type ConvertOptions = {
 	standardPath: string; outDir: string; steps?: Step[]; force?: boolean; runner?: Runner;
 	recipes?: Record<string, ConversionRecipe>; researchMeshopt?: boolean; gltfpack?: string; timeoutMs?: number;
+	manifestPrefix?: string;
 };
 
+function retireResearchEvidence(outDir: string, stem: string, receiptPath: string) {
+	const fragmentsPath = join(outDir, `${stem}.manifest-fragments.json`);
+	const prior = [fragmentsPath, receiptPath].filter(existsSync);
+	if (!prior.length) return;
+	const archiveRoot = join(outDir, '.meshopt-history');
+	mkdirSync(archiveRoot, { recursive: true });
+	const archive = mkdtempSync(join(archiveRoot, `${stem}-`));
+	for (const suffix of Object.values(STEP_OUTPUT)) {
+		const name = `${stem}.${suffix}.glb`;
+		const path = join(outDir, name);
+		if (existsSync(path)) copyFileSync(path, join(archive, name));
+	}
+	// Retire the old standalone fragment before the receipt. Admission follows successful retirement.
+	for (const path of prior) renameSync(path, join(archive, basename(path)));
+}
+
+function publishResearchEvidence(path: string, evidence: unknown) {
+	const pending = join(dirname(path), `.${basename(path)}-${randomUUID()}.tmp`);
+	try {
+		writeFileSync(pending, JSON.stringify(evidence, null, 2), { flag: 'wx' });
+		renameSync(pending, path);
+	} catch (error) {
+		try { rmSync(pending, { force: true }); } catch { /* Keep the publication error. */ }
+		throw error;
+	}
+}
+
 export async function convertStandard(options: ConvertOptions, deps = researchDependencies): Promise<ConversionReceipt> {
-	const { standardPath, outDir, force = false, runner = defaultRunner } = options;
+	const { standardPath, outDir } = options;
 	const steps = options.steps ?? ['copy', 'meshopt', 'draco'];
+	const research = options.researchMeshopt === true && steps.includes('meshopt');
+	const stem = basename(standardPath).replace(/\.glb$/i, '');
+	const receiptPath = join(outDir, `${stem}.conversion-receipt.json`);
+	if (!research) {
+		const receipt = await buildConversion(options, deps, steps, stem, receiptPath, false);
+		writeFileSync(receiptPath, JSON.stringify(receipt, null, 2));
+		return receipt;
+	}
+	if (resolve(outDir) === resolve(dirname(standardPath))) throw new Error('Write derivatives to a different directory than the Standard GLB.');
+	mkdirSync(outDir, { recursive: true });
+	retireResearchEvidence(outDir, stem, receiptPath);
+	const attempt = { attemptId: randomUUID(), startedAt: new Date().toISOString() };
+	try {
+		const receipt = await buildConversion(options, deps, steps, stem, receiptPath, true);
+		const evidence = { ...receipt, ...attempt, manifestFragments: derivativeFragments(receipt, options.manifestPrefix ?? '') };
+		publishResearchEvidence(receiptPath, evidence);
+		return evidence;
+	} catch (error) {
+		try {
+			publishResearchEvidence(receiptPath, {
+				schema: 'sibambo-glb-conversion-failure-v1', ...attempt, overall: 'FAIL',
+				reason: (error as Error).message, manifestFragments: {}
+			});
+		} catch { /* No PASS was committed. Preserve the original failure. */ }
+		throw error;
+	}
+}
+
+async function buildConversion(options: ConvertOptions, deps: ResearchDependencies, steps: Step[], stem: string, receiptPath: string, researchRun: boolean): Promise<ConversionReceipt> {
+	const { standardPath, outDir, force = false, runner = defaultRunner } = options;
 	const recipes = options.recipes ?? DEFAULT_RECIPES;
 	const versions = toolchainVersions();
 	assertPinnedToolchain(versions);
@@ -146,23 +207,21 @@ export async function convertStandard(options: ConvertOptions, deps = researchDe
 	catch (error) { throw new Error(`Standard GLB rejected (${error instanceof GlbError ? error.code : 'error'}): ${(error as Error).message}`); }
 	assertConvertibleStandard(summary);
 	mkdirSync(outDir, { recursive: true });
-	const stem = basename(standardPath).replace(/\.glb$/i, '');
-	const receiptPath = join(outDir, `${stem}.conversion-receipt.json`);
 	if (resolve(outDir) === resolve(dirname(standardPath))) throw new Error('Write derivatives to a different directory than the Standard GLB.');
-	const previous = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) as ConversionReceipt : null;
+	const previous = !researchRun && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) as ConversionReceipt : null;
 	const standard = await summarizeGeometry(bytes);
 	let control: Awaited<ReturnType<typeof summarizeGeometry>> | null = null;
 	const receipts: StepReceipt[] = [];
 
 	for (const step of steps) {
-		const research = step === 'meshopt' && options.researchMeshopt === true;
+		const research = step === 'meshopt' && researchRun;
 		const command = step === 'meshopt-gt' ? 'meshopt' : step;
 		const recipeId = research ? RESEARCH_MESHOPT_ID : STEP_RECIPE[step];
 		const recipe = research ? RESEARCH_MESHOPT_RECIPE : recipes[recipeId];
 		if (!recipe || recipe.command !== command) throw new Error(`Recipe ${recipeId} is missing or does not use the ${command} command.`);
 		const outName = `${stem}.${STEP_OUTPUT[step]}.glb`;
 		const outPath = join(outDir, outName);
-		const prior = previous?.input.sha256 === summary.sha256 ? previous.steps.find((item) => item.step === step) : undefined;
+		const prior = previous?.input?.sha256 === summary.sha256 ? previous.steps.find((item) => item.step === step) : undefined;
 		let receipt: StepReceipt | null = null;
 		if (!research && !force && prior?.recipeId === recipeId && prior.status !== 'FAIL' && prior.output && existsSync(outPath) && JSON.stringify(prior.command.slice(5)) === JSON.stringify(recipe.args) && sha256Hex(new Uint8Array(readFileSync(outPath))) === prior.output.sha256) {
 			receipt = { ...prior, status: 'SKIPPED_RESUMED' };
@@ -222,14 +281,18 @@ export async function convertStandard(options: ConvertOptions, deps = researchDe
 		}
 		receipts.push(receipt);
 	}
-	const result: ConversionReceipt = {
+	return {
 		schema: 'sibambo-glb-conversion-receipt-v1',
 		input: { fileName: basename(standardPath), sha256: summary.sha256, bytes: summary.bytes, generator: summary.generator, extensionsUsed: summary.extensionsUsed },
 		toolchain: versions, environment: { node: process.version, bun: typeof Bun === 'undefined' ? null : Bun.version, platform: platform(), release: release(), arch: arch() },
 		startedAt: new Date().toISOString(), steps: receipts, overall: receipts.every((item) => item.status !== 'FAIL') ? 'PASS' : 'FAIL'
 	};
-	writeFileSync(receiptPath, JSON.stringify(result, null, 2));
-	return result;
+}
+
+export function derivativeFragments(receipt: ConversionReceipt, prefix: string) {
+	return Object.fromEntries((['meshopt', 'draco'] as const)
+		.filter((step) => receipt.steps.some((item) => item.step === step && item.status !== 'FAIL'))
+		.map((step) => [`glb-${step}`, derivativeCondition(receipt, step, null, prefix)]));
 }
 
 /** Manifest condition for a derivative, taken from a PASS step receipt. The parent hash is the Standard GLB's input hash; `fileNamePrefix` makes the recorded file name relative to the artifact root. */

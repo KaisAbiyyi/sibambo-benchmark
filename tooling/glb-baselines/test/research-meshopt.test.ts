@@ -1,5 +1,5 @@
 import { expect, setDefaultTimeout, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MeshoptEncoder } from 'meshoptimizer';
@@ -103,7 +103,10 @@ test('default CLI fails closed with no encoder, leaving the legacy recipe opt-in
 	const args = ['convert', '--standard', options.standardPath, '--out-dir', options.outDir, '--steps', 'meshopt'];
 	expect(run(args)).toMatchObject({ code: 1, out: expect.stringContaining('gltfpack binary not provided') });
 	expect(existsSync(outputPath)).toBe(false);
-	expect(JSON.parse(readFileSync(join(options.outDir, 'standard.manifest-fragments.json'), 'utf8'))).toEqual({});
+	const fragmentsPath = join(options.outDir, 'standard.manifest-fragments.json');
+	const receiptPath = join(options.outDir, 'standard.conversion-receipt.json');
+	expect(existsSync(fragmentsPath)).toBe(false);
+	expect(JSON.parse(readFileSync(receiptPath, 'utf8')).manifestFragments).toEqual({});
 	expect(run([...args, '--legacy-meshopt'])).toMatchObject({ code: 0, out: expect.stringContaining('overall PASS') });
 	const old = readGlb(fileBytes(outputPath));
 	expect(old.summary.generator).toBe('glTF-Transform v4.5.1');
@@ -111,7 +114,12 @@ test('default CLI fails closed with no encoder, leaving the legacy recipe opt-in
 	expect((old.json.bufferViews as Array<{ extensions?: object }>).filter((view) => view.extensions)).toHaveLength(4);
 	expect(run([...args, '--gltfpack', options.standardPath])).toMatchObject({ code: 1, out: expect.stringContaining('Toolchain drift') });
 	expect(sha256Hex(fileBytes(outputPath))).toBe(old.summary.sha256);
-	expect(JSON.parse(readFileSync(join(options.outDir, 'standard.manifest-fragments.json'), 'utf8'))).toEqual({});
+	expect(existsSync(fragmentsPath)).toBe(false);
+	expect(JSON.parse(readFileSync(receiptPath, 'utf8')).manifestFragments).toEqual({});
+	const history = join(options.outDir, '.meshopt-history');
+	const legacy = readdirSync(history).find((name) => existsSync(join(history, name, 'standard.manifest-fragments.json')));
+	expect(legacy).toBeDefined();
+	expect(sha256Hex(fileBytes(join(history, legacy!, 'standard.meshopt.glb')))).toBe(old.summary.sha256);
 });
 
 test('meshopt-gt remains supplementary and cannot emit a primary Meshopt fragment', async () => {
@@ -156,7 +164,7 @@ test('nonzero exit, timeout and exit zero without output cannot reuse a stale de
 		expect(() => derivativeCondition(receipt, 'meshopt')).toThrow('No PASS');
 		expect(sha256Hex(fileBytes(outputPath))).toBe(stale);
 		expect(sha256Hex(fileBytes(options.standardPath))).toBe(sha256Hex(standard));
-		expect(readdirSync(options.outDir).some((name) => name.startsWith('.meshopt-'))).toBe(false);
+		expect(readdirSync(options.outDir).some((name) => name.startsWith('.meshopt-') && name !== '.meshopt-history')).toBe(false);
 	}
 });
 
@@ -217,6 +225,68 @@ test('research binding requires recipe provenance and decodes even without --mea
 	expect(await check()).toMatchObject({ status: 'FAIL', reason: expect.stringContaining('GLB rejected') });
 });
 
+test('early exceptions retire earlier PASS evidence and retry commits a distinct attempt', async () => {
+	const { options, standard, outputPath } = await setup();
+	const payload = await encodedFixture(standard);
+	const deps = { hashFile: () => GLTFPACK_PIN.sha256, spawn: (_file: string, args: string[]) => { writeFileSync(args[3], payload); return ok; } };
+	const request = { ...options, gltfpack: 'stub.exe', manifestPrefix: 'derived/' };
+	const receiptPath = join(options.outDir, 'standard.conversion-receipt.json');
+	const history = join(options.outDir, '.meshopt-history');
+	const cliArgs = ['convert', '--standard', options.standardPath, '--out-dir', options.outDir, '--steps', 'meshopt'];
+	const prior = await convertStandard(request, deps);
+	expect(prior).toMatchObject({
+		overall: 'PASS', attemptId: expect.any(String),
+		manifestFragments: { 'glb-meshopt': { artifact: { fileName: 'derived/standard.meshopt.glb' } } }
+	});
+
+	const result = run([...cliArgs, '--timeout-ms', '0']);
+	expect(result).toMatchObject({ code: 1, err: expect.stringContaining('Conversion timeout') });
+	const failure = JSON.parse(readFileSync(receiptPath, 'utf8'));
+	expect(failure).toMatchObject({ overall: 'FAIL', manifestFragments: {}, attemptId: expect.any(String) });
+	expect(failure.attemptId).not.toBe(prior.attemptId);
+	const archived = join(history, readdirSync(history)[0]);
+	expect(JSON.parse(readFileSync(join(archived, 'standard.conversion-receipt.json'), 'utf8'))).toEqual(prior);
+	expect(sha256Hex(fileBytes(join(archived, 'standard.meshopt.glb')))).toBe(sha256Hex(fileBytes(outputPath)));
+
+	const retry = await convertStandard(request, deps);
+	expect(retry).toMatchObject({ overall: 'PASS', manifestFragments: { 'glb-meshopt': { status: 'PASS' } } });
+	expect(retry.attemptId).not.toBe(prior.attemptId);
+	expect(retry.attemptId).not.toBe(failure.attemptId);
+	writeFileSync(options.standardPath, new Uint8Array(4));
+	expect(run(cliArgs)).toMatchObject({ code: 1, err: expect.stringContaining('Standard GLB rejected') });
+	const badInput = JSON.parse(readFileSync(receiptPath, 'utf8'));
+	expect(badInput).toMatchObject({ overall: 'FAIL', manifestFragments: {} });
+	expect(badInput.attemptId).not.toBe(retry.attemptId);
+	expect(existsSync(join(options.outDir, 'standard.manifest-fragments.json'))).toBe(false);
+});
+
+test('exception during the final evidence commit cannot expose the old PASS transaction', async () => {
+	const { standard, options, outputPath } = await setup();
+	const payload = await encodedFixture(standard);
+	const file = join(options.outDir, 'standard.conversion-receipt.json');
+	const request = { ...options, gltfpack: 'stub.exe' };
+	const hashFile = () => GLTFPACK_PIN.sha256;
+	const prior = await convertStandard(request, {
+		hashFile, spawn: (_file, args) => { writeFileSync(args[3], payload); return ok; }
+	});
+	expect(prior.overall).toBe('PASS');
+	const brokenPublish = convertStandard(request, {
+		hashFile, spawn: (_file, args) => {
+			writeFileSync(args[3], payload);
+			mkdirSync(file); // A directory at the destination forces the atomic evidence rename to fail.
+			return ok;
+		}
+	});
+	await expect(brokenPublish).rejects.toThrow();
+	expect(statSync(file).isDirectory()).toBe(true);
+	expect(existsSync(join(options.outDir, 'standard.manifest-fragments.json'))).toBe(false);
+	const history = join(options.outDir, '.meshopt-history');
+	const archived = join(history, readdirSync(history)[0]);
+	expect(JSON.parse(readFileSync(join(archived, 'standard.conversion-receipt.json'), 'utf8'))).toEqual(prior);
+	expect(sha256Hex(fileBytes(join(archived, 'standard.meshopt.glb')))).toBe(sha256Hex(fileBytes(outputPath)));
+	expect(readdirSync(options.outDir).some((name) => name.endsWith('.tmp'))).toBe(false);
+});
+
 const realBinary = process.env.SIB_TEST_GLTFPACK;
 test.skipIf(!realBinary)('real pinned gltfpack CLI produces encoded, decodable float geometry', async () => {
 	const { options, standard, outputPath } = await setup();
@@ -229,6 +299,7 @@ test.skipIf(!realBinary)('real pinned gltfpack CLI produces encoded, decodable f
 		comparisonToStandard: { triangleCountEqual: true, texturesByteIdentical: true },
 		output: { sha256: sha256Hex(fileBytes(outputPath)) }
 	});
+	expect(receipt.manifestFragments['glb-meshopt'].producer.options.encoderSha256).toBe(GLTFPACK_PIN.sha256);
 	expect(readGlb(fileBytes(outputPath)).summary.extensionsRequired).toContain(MESHOPT_EXTENSION);
 	expect(sha256Hex(fileBytes(options.standardPath))).toBe(sha256Hex(standard));
 });

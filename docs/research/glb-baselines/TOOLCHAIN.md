@@ -43,6 +43,8 @@ Fail-closed rules before and after conversion:
 
 `convert --steps meshopt --gltfpack <pinned-executable>` checks the executable digest before spawning. Use `SIB_GLTFPACK` when the flag is absent. Missing or drifting binaries, failures, timeouts, invalid output and uncompressed substitutes fail the step and produce no research manifest fragment. A fresh staged output is promoted after validation. Research Meshopt is always rebuilt. Receipts bind the pinned encoder, command, Standard hash, derivative hash and decoded stream totals.
 
+For research runs, the current `<stem>.conversion-receipt.json` contains the invocation's `attemptId` and `manifestFragments`. Read fragments from that receipt. Research commits this evidence in one file replacement. Reusing a destination archives the previous sidecars and artifact bytes under `.meshopt-history/` before conversion checks start. Exceptions after admission leave a FAIL receipt with an empty fragments map when the destination allows publication. Use historical metadata for audit only.
+
 Use `--steps meshopt-gt` for a separate supplementary file or `--legacy-meshopt` when explicitly reproducing the historical CLI and its original manifest fragment. GlTF-Transform historically produced genuinely compressed Meshopt with quantized geometry. The `sample` command continues to reproduce that historical synthetic evidence.
 
 Use `validate <manifest> --research --root <artifact-dir> --measure` for the WP3 manifest. Its PASS Meshopt rows require the exact gltfpack recipe and encoder digest. A research artifact is always checked against its verified Standard parent, the byte ranges backing its required compressed views, and the decoded geometry. The `--measure` flag additionally reports the existing fidelity metrics.
