@@ -9,7 +9,7 @@ import { materializeHarness } from '../src/harness-assets';
 import { inspectXkt } from '../src/inspect';
 import { prepareGlb, readBytes } from '../src/prepare';
 import { XKT_RECIPE, XKT_TIMEOUT_MS } from '../src/toolchain';
-import { ktx2Header, writeSyntheticStandard, xktWithTextures } from './fixture';
+import { ktx2Header, writeSyntheticStandard, xktElementOffset, xktWithTextures } from './fixture';
 
 setDefaultTimeout(120_000);
 
@@ -58,10 +58,36 @@ test('inspection reports zeroed texture, zero dimensions and out-of-bounds level
 	new DataView(broken.buffer).setUint32(8, 999_999, true);
 	expect(() => inspectXkt(broken)).toThrow('exceeds file size');
 	const badDeflate = xktWithTextures([ktx2Header()]);
-	const textureBytes = 24 + new DataView(badDeflate.buffer).getUint32(8, true);
-	badDeflate.set([0, 0], textureBytes);
+	badDeflate.set([0, 0], xktElementOffset(badDeflate, 1));
 	expect(() => inspectXkt(badDeflate)).toThrow('Could not inflate XKT texture bytes');
 	expect(inspectXkt(xktWithTextures([])).textures).toBe(0);
+});
+
+test('conversion refuses incomplete v12 tables and corrupt non-texture streams even after exit zero', async () => {
+	const { report, out } = await setup();
+	const complete = () => xktWithTextures([ktx2Header()]);
+	const missingPositions = complete();
+	new DataView(missingPositions.buffer).setUint32((2 + 4) * 4, 0, true);
+	const badPositions = complete();
+	badPositions.set([0, 0], xktElementOffset(badPositions, 4));
+	const cases = [
+		[xktWithTextures([ktx2Header()], 'four-elements'), 'Expected 29 XKT v12 elements, received 4'],
+		[complete().subarray(0, 40), 'Truncated XKT element table'],
+		[missingPositions, 'Missing compressed XKT stream: positions'],
+		[badPositions, 'Could not inflate XKT positions'],
+		[xktWithTextures([ktx2Header()], 'truncated-positions'), 'Incomplete compressed stream']
+	] as const;
+	expect(inspectXkt(complete())).toMatchObject({ elements: 29, validTextures: 1, invalidTextures: 0 });
+	for (const [bytes, reason] of cases) {
+		expect(() => inspectXkt(bytes)).toThrow(reason);
+		const receipt = await convertXkt(report, out, { run: (_node, args) => {
+			writeFileSync(args[args.indexOf('-o') + 1], bytes);
+			return { exitCode: 0, timedOut: false, stdout: '', stderr: '' };
+		} });
+		expect(receipt).toMatchObject({ status: 'FAIL', exitCode: 0, inspection: null, invalidTextures: null, output: null });
+		expect(receipt.reason).toContain(reason);
+		expect(JSON.parse(readFileSync(join(receipt.runDirectory, 'conversion-receipt.json'), 'utf8'))).toEqual(receipt);
+	}
 });
 
 test('failed exit and invalid or missing output produce new FAIL receipts with no usable artifact', async () => {
@@ -121,7 +147,7 @@ test('actual process timeout is DNF and the fresh pinned retry emits only valid 
 	expect(result).toMatchObject({
 		status: 'PASS', recipeId: XKT_RECIPE, timedOut: false, exitCode: 0, timeoutMs: XKT_TIMEOUT_MS,
 		standard: preparation.standard, prepared: preparation.prepared, invalidTextures: 0,
-		inspection: { version: 12, textures: 4, validTextures: 4, invalidTextures: 0 },
+		inspection: { version: 12, elements: 29, textures: 4, validTextures: 4, invalidTextures: 0 },
 		tools: { converter: '1.3.2', loadersTextures: '4.3.4', cli: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } }
 	});
 	expect(result.runDirectory).not.toBe(timed.runDirectory);

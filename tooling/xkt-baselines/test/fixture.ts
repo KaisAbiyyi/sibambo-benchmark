@@ -39,7 +39,7 @@ export function ktx2Header() {
 	return bytes;
 }
 
-export function xktWithTextures(embedded: Uint8Array[]) {
+export function xktWithTextures(embedded: Uint8Array[], defect?: 'four-elements' | 'truncated-positions') {
 	const offsets = new Uint8Array(embedded.length * 4);
 	const data = new Uint8Array(embedded.reduce((sum, block) => sum + block.length, 0));
 	const index = new DataView(offsets.buffer);
@@ -49,16 +49,35 @@ export function xktWithTextures(embedded: Uint8Array[]) {
 		data.set(block, begin);
 		begin += block.length;
 	}
-	const elements = [deflate(new Uint8Array()), deflate(data), deflate(offsets), deflate(new Uint8Array())];
-	const bytes = new Uint8Array(24 + elements.reduce((sum, element) => sum + element.length, 0));
+	const encode = new TextEncoder();
+	const raw = [
+		encode.encode('{}'), data, offsets, new Uint8Array(embedded.length * 18),
+		new Uint8Array(18), new Uint8Array(), new Uint8Array(), new Uint8Array(),
+		new Uint8Array(12), new Uint8Array(), new Uint8Array(), new Uint8Array(),
+		new Uint8Array(64), new Uint8Array([1]), encode.encode('[]'), new Uint8Array(4),
+		new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(4),
+		new Uint8Array(4), new Uint8Array(4), new Uint8Array(4), new Uint8Array(6),
+		encode.encode('["entity"]'), new Uint8Array(4), new Uint8Array(48), new Uint8Array(4)
+	];
+	const elements = (defect === 'four-elements' ? raw.slice(0, 4) : raw).map((stream) => deflate(stream));
+	if (defect === 'truncated-positions') elements[4] = elements[4].subarray(0, -1);
+	const tableLength = (2 + elements.length) * 4;
+	const bytes = new Uint8Array(tableLength + elements.reduce((sum, element) => sum + element.length, 0));
 	const header = new DataView(bytes.buffer);
 	header.setUint32(0, 0x8000000c, true);
 	header.setUint32(4, elements.length, true);
-	let cursor = 24;
+	let cursor = tableLength;
 	for (const [i, element] of elements.entries()) {
 		header.setUint32(8 + i * 4, element.length, true);
 		bytes.set(element, cursor);
 		cursor += element.length;
 	}
 	return bytes;
+}
+
+export function xktElementOffset(bytes: Uint8Array, index: number) {
+	const table = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	let offset = (2 + table.getUint32(4, true)) * 4;
+	for (let element = 0; element < index; element += 1) offset += table.getUint32((2 + element) * 4, true);
+	return offset;
 }
