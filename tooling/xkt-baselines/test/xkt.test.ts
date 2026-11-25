@@ -57,6 +57,10 @@ test('inspection reports zeroed texture, zero dimensions and out-of-bounds level
 	const broken = xktWithTextures([ktx2Header()]);
 	new DataView(broken.buffer).setUint32(8, 999_999, true);
 	expect(() => inspectXkt(broken)).toThrow('exceeds file size');
+	const badDeflate = xktWithTextures([ktx2Header()]);
+	const textureBytes = 24 + new DataView(badDeflate.buffer).getUint32(8, true);
+	badDeflate.set([0, 0], textureBytes);
+	expect(() => inspectXkt(badDeflate)).toThrow('Could not inflate XKT texture bytes');
 	expect(inspectXkt(xktWithTextures([])).textures).toBe(0);
 });
 

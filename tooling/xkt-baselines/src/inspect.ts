@@ -13,6 +13,17 @@ export type Inspection = {
 	invalid: Array<{ index: number; reason: string }>;
 };
 
+function inflateElement(bytes: Uint8Array, name: string): Uint8Array {
+	try {
+		const result = inflate(bytes);
+		if (!(result instanceof Uint8Array)) throw new Error('Incomplete compressed stream.');
+		return result;
+	} catch (error) {
+		const detail = error instanceof Error ? error.message : String(error);
+		throw new Error(`Could not inflate XKT ${name}: ${detail}`);
+	}
+}
+
 function textureProblem(bytes: Uint8Array): string | null {
 	if (bytes.length < 80 || !KTX2.every((byte, index) => bytes[index] === byte)) return 'Missing KTX2 identifier or header.';
 	const data = view(bytes);
@@ -49,7 +60,8 @@ export function inspectXkt(bytes: Uint8Array): Inspection {
 		start = end;
 	}
 	if (start !== bytes.length) throw new Error('XKT element sizes do not match the file length.');
-	const [textures, parts] = textureElements.map((element) => inflate(element));
+	const textures = inflateElement(textureElements[0], 'texture bytes');
+	const parts = inflateElement(textureElements[1], 'texture offsets');
 	if (parts.length % 4 !== 0) throw new Error('Misaligned XKT texture offsets.');
 	const offsets = view(parts);
 	const count = parts.length / 4;

@@ -141,7 +141,7 @@ export async function convertXkt(reportFile: string, outDir: string, options: { 
 		receipt.output = identify(output, data);
 		receipt.status = 'PASS';
 	} catch (error) {
-		receipt.reason = (error as Error).message;
+		receipt.reason = error instanceof Error ? error.message : String(error);
 	}
 	writeFileSync(join(runDirectory, 'conversion-receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
 	return receipt;
