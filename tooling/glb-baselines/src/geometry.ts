@@ -165,6 +165,98 @@ export class PointGrid {
 	}
 }
 
+const KD_LEAF = 8;
+const KD_PRUNE_SLACK = 1 + 1e-9;
+
+function kdSelect(perm: Uint32Array, p: Float64Array, lo: number, hi: number, k: number, d: number) {
+	while (hi > lo) {
+		const a = p[perm[lo] * 3 + d], b = p[perm[(lo + hi) >>> 1] * 3 + d], c = p[perm[hi] * 3 + d];
+		const pivot = a < b ? (b < c ? b : a < c ? c : a) : (a < c ? a : b < c ? c : b);
+		let lt = lo, i = lo, gt = hi;
+		while (i <= gt) {
+			const v = p[perm[i] * 3 + d];
+			if (v < pivot) { const t = perm[lt]; perm[lt] = perm[i]; perm[i] = t; lt++; i++; }
+			else if (v > pivot) { const t = perm[gt]; perm[gt] = perm[i]; perm[i] = t; gt--; }
+			else i++;
+		}
+		if (k < lt) hi = lt - 1; else if (k > gt) lo = gt + 1; else return;
+	}
+}
+
+export class KdTree {
+	readonly perm: Uint32Array; readonly dim: Uint8Array; readonly n: number;
+	private qx = 0; private qy = 0; private qz = 0; private best = Infinity; private bound = 0; private stop = false;
+	private radius = 0; private visit: (index: number) => boolean = () => false;
+	constructor(readonly p: Float64Array) {
+		const n = this.n = p.length / 3;
+		const perm = this.perm = new Uint32Array(n); for (let i = 0; i < n; i++) perm[i] = i;
+		this.dim = new Uint8Array(n);
+		const stack: number[] = [0, n];
+		while (stack.length) {
+			const hi = stack.pop()!, lo = stack.pop()!;
+			if (hi - lo <= KD_LEAF) continue;
+			let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+			for (let i = lo; i < hi; i++) { const j = perm[i] * 3; const x = p[j], y = p[j + 1], z = p[j + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+			const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
+			const d = sx >= sy && sx >= sz ? 0 : sy >= sz ? 1 : 2;
+			const mid = (lo + hi) >>> 1;
+			kdSelect(perm, p, lo, hi - 1, mid, d);
+			this.dim[mid] = d;
+			stack.push(lo, mid, mid + 1, hi);
+		}
+	}
+	/** Exact nearest distance when it exceeds `bound`; otherwise some distance <= bound (early exit). */
+	nearestBounded(x: number, y: number, z: number, bound: number): number {
+		this.qx = x; this.qy = y; this.qz = z; this.best = Infinity; this.bound = bound; this.stop = false;
+		this.nn(0, this.n);
+		return this.best;
+	}
+	private nn(lo: number, hi: number): void {
+		const p = this.p, perm = this.perm;
+		if (hi - lo <= KD_LEAF) {
+			for (let i = lo; i < hi; i++) {
+				const j = perm[i] * 3;
+				const d = Math.hypot(p[j] - this.qx, p[j + 1] - this.qy, p[j + 2] - this.qz);
+				if (d < this.best) { this.best = d; if (d <= this.bound) { this.stop = true; return; } }
+			}
+			return;
+		}
+		const mid = (lo + hi) >>> 1, j = perm[mid] * 3;
+		const d = Math.hypot(p[j] - this.qx, p[j + 1] - this.qy, p[j + 2] - this.qz);
+		if (d < this.best) { this.best = d; if (d <= this.bound) { this.stop = true; return; } }
+		const k = this.dim[mid];
+		const diff = (k === 0 ? this.qx : k === 1 ? this.qy : this.qz) - p[j + k];
+		if (diff < 0) { this.nn(lo, mid); if (this.stop) return; if (-diff <= this.best * KD_PRUNE_SLACK) this.nn(mid + 1, hi); }
+		else { this.nn(mid + 1, hi); if (this.stop) return; if (diff <= this.best * KD_PRUNE_SLACK) this.nn(lo, mid); }
+	}
+	/** Calls visit(index) for points with Math.hypot(point - q) <= radius until visit returns true. */
+	forEachWithin(x: number, y: number, z: number, radius: number, visit: (index: number) => boolean): void {
+		this.qx = x; this.qy = y; this.qz = z; this.radius = radius; this.visit = visit; this.stop = false;
+		this.rw(0, this.n);
+	}
+	private rw(lo: number, hi: number): void {
+		const p = this.p, perm = this.perm;
+		if (hi - lo <= KD_LEAF) {
+			for (let i = lo; i < hi; i++) {
+				const j = perm[i] * 3;
+				if (Math.hypot(p[j] - this.qx, p[j + 1] - this.qy, p[j + 2] - this.qz) <= this.radius && this.visit(perm[i])) { this.stop = true; return; }
+			}
+			return;
+		}
+		const mid = (lo + hi) >>> 1, j = perm[mid] * 3;
+		if (Math.hypot(p[j] - this.qx, p[j + 1] - this.qy, p[j + 2] - this.qz) <= this.radius && this.visit(perm[mid])) { this.stop = true; return; }
+		const k = this.dim[mid];
+		const diff = (k === 0 ? this.qx : k === 1 ? this.qy : this.qz) - p[j + k];
+		const reach = this.radius * KD_PRUNE_SLACK;
+		if (diff < 0) { this.rw(lo, mid); if (this.stop) return; if (-diff <= reach) this.rw(mid + 1, hi); }
+		else { this.rw(mid + 1, hi); if (this.stop) return; if (diff <= reach) this.rw(lo, mid); }
+	}
+}
+
+const kdCache = new WeakMap<Float64Array, KdTree>();
+function treeFor(points: Float64Array): KdTree { let tree = kdCache.get(points); if (!tree) { tree = new KdTree(points); kdCache.set(points, tree); } return tree; }
+function allFinite(values: Float64Array | null): boolean { if (!values) return true; for (let i = 0; i < values.length; i += 1) if (!Number.isFinite(values[i])) return false; return true; }
+
 export type GeometryComparison = {
 	reference: { vertices: number; triangles: number };
 	candidate: { vertices: number; triangles: number };
@@ -199,33 +291,41 @@ export function compareGeometry(reference: GeometrySummary, candidate: GeometryS
 	let uvDeviation: number | null = null;
 	let normalDeviation: number | null = null;
 	if (reference.vertices && candidate.vertices && diagonal !== null) {
+		if (!allFinite(reference.positions) || !allFinite(candidate.positions)) throw new Error('Decoded world-space positions are non-finite.');
 		const extent = Math.max(diagonal, 1e-9);
-		const referenceGrid = new PointGrid(reference.positions, extent);
-		const candidateGrid = new PointGrid(candidate.positions, extent);
+		const rp = reference.positions, cp = candidate.positions;
+		const referenceTree = treeFor(rp);
+		const candidateTree = treeFor(cp);
 		let max = 0;
-		for (let i = 0; i < candidate.positions.length; i += 3) max = Math.max(max, referenceGrid.nearest(candidate.positions[i], candidate.positions[i + 1], candidate.positions[i + 2]).distance);
-		for (let i = 0; i < reference.positions.length; i += 3) max = Math.max(max, candidateGrid.nearest(reference.positions[i], reference.positions[i + 1], reference.positions[i + 2]).distance);
+		for (let i = 0; i < cp.length; i += 3) { const d = referenceTree.nearestBounded(cp[i], cp[i + 1], cp[i + 2], max); if (d > max) max = d; }
+		for (let i = 0; i < rp.length; i += 3) { const d = candidateTree.nearestBounded(rp[i], rp[i + 1], rp[i + 2], max); if (d > max) max = d; }
 		deviation = max;
 		const radius = max * 2 + extent * 1e-9;
 		if (reference.uvs && candidate.uvs) {
+			const ru = reference.uvs, cu = candidate.uvs;
+			const early = allFinite(ru) && allFinite(cu);
 			let worst = 0;
 			for (let v = 0; v < candidate.vertices; v += 1) {
-				const options = referenceGrid.within(candidate.positions[v * 3], candidate.positions[v * 3 + 1], candidate.positions[v * 3 + 2], radius);
 				let best = Infinity;
-				for (const r of options) best = Math.min(best, Math.hypot(reference.uvs[r * 2] - candidate.uvs[v * 2], reference.uvs[r * 2 + 1] - candidate.uvs[v * 2 + 1]));
+				referenceTree.forEachWithin(cp[v * 3], cp[v * 3 + 1], cp[v * 3 + 2], radius, (r) => {
+					best = Math.min(best, Math.hypot(ru[r * 2] - cu[v * 2], ru[r * 2 + 1] - cu[v * 2 + 1]));
+					return early && best <= worst;
+				});
 				worst = Math.max(worst, Number.isFinite(best) ? best : Infinity);
 			}
 			uvDeviation = worst;
 		}
 		if (reference.normals && candidate.normals) {
+			const rn = reference.normals, cn = candidate.normals;
+			const early = allFinite(rn) && allFinite(cn);
 			let worst = 0;
 			for (let v = 0; v < candidate.vertices; v += 1) {
-				const options = referenceGrid.within(candidate.positions[v * 3], candidate.positions[v * 3 + 1], candidate.positions[v * 3 + 2], radius);
 				let best = Infinity;
-				for (const r of options) {
-					const dot = reference.normals[r * 3] * candidate.normals[v * 3] + reference.normals[r * 3 + 1] * candidate.normals[v * 3 + 1] + reference.normals[r * 3 + 2] * candidate.normals[v * 3 + 2];
+				referenceTree.forEachWithin(cp[v * 3], cp[v * 3 + 1], cp[v * 3 + 2], radius, (r) => {
+					const dot = rn[r * 3] * cn[v * 3] + rn[r * 3 + 1] * cn[v * 3 + 1] + rn[r * 3 + 2] * cn[v * 3 + 2];
 					best = Math.min(best, Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI);
-				}
+					return early && best <= worst;
+				});
 				worst = Math.max(worst, best);
 			}
 			normalDeviation = worst;
