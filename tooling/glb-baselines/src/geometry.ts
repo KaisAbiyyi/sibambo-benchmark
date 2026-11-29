@@ -167,6 +167,7 @@ export class PointGrid {
 
 const KD_LEAF = 8;
 const KD_PRUNE_SLACK = 1 + 1e-9;
+const KD_NO_VISIT = () => false;
 
 function kdSelect(perm: Uint32Array, p: Float64Array, lo: number, hi: number, k: number, d: number) {
 	while (hi > lo) {
@@ -186,7 +187,7 @@ function kdSelect(perm: Uint32Array, p: Float64Array, lo: number, hi: number, k:
 export class KdTree {
 	readonly perm: Uint32Array; readonly dim: Uint8Array; readonly n: number;
 	private qx = 0; private qy = 0; private qz = 0; private best = Infinity; private bound = 0; private stop = false;
-	private radius = 0; private visit: (index: number) => boolean = () => false;
+	private radius = 0; private visit: (index: number) => boolean = KD_NO_VISIT;
 	constructor(readonly p: Float64Array) {
 		const n = this.n = p.length / 3;
 		const perm = this.perm = new Uint32Array(n); for (let i = 0; i < n; i++) perm[i] = i;
@@ -232,7 +233,11 @@ export class KdTree {
 	/** Calls visit(index) for points with Math.hypot(point - q) <= radius until visit returns true. */
 	forEachWithin(x: number, y: number, z: number, radius: number, visit: (index: number) => boolean): void {
 		this.qx = x; this.qy = y; this.qz = z; this.radius = radius; this.visit = visit; this.stop = false;
-		this.rw(0, this.n);
+		try {
+			this.rw(0, this.n);
+		} finally {
+			this.visit = KD_NO_VISIT;
+		}
 	}
 	private rw(lo: number, hi: number): void {
 		const p = this.p, perm = this.perm;

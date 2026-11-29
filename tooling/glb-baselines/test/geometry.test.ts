@@ -92,6 +92,21 @@ test('nearestBounded returns the exact nearest distance when early exit is disab
 test('forEachWithin returns exactly the points inside or on the query radius', () => {
 	const positions = pointCloud();
 	const tree = new KdTree(positions);
+	const idleVisitor = Reflect.get(tree, 'visit');
+	const [firstX, firstY, firstZ] = positions;
+	let visited = 0;
+	tree.forEachWithin(firstX, firstY, firstZ, 0, () => {
+		visited += 1;
+		return true;
+	});
+	expect(visited).toBe(1);
+	expect(Reflect.get(tree, 'visit')).toBe(idleVisitor);
+	const visitorError = new Error('visitor error');
+	expect(() => tree.forEachWithin(firstX, firstY, firstZ, 0, () => {
+		throw visitorError;
+	})).toThrow(visitorError);
+	expect(Reflect.get(tree, 'visit')).toBe(idleVisitor);
+
 	const random = mulberry32(37);
 	for (let query = 0; query < 60; query += 1) {
 		const offset = Math.floor(random() * (positions.length / 3)) * 3;
