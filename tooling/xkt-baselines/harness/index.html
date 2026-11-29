@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>XKT trial</title>
+	<style>
+		html, body { margin: 0; height: 100%; }
+		canvas { display: block; width: 100%; height: 100%; }
+	</style>
+</head>
+<body>
+<canvas id="model" aria-label="XKT trial model"></canvas>
+<script type="module">
+	import { Viewer, XKTLoaderPlugin, KTX2TextureTranscoder } from './xeokit-sdk.es.js';
+
+	const requested = new URLSearchParams(location.search).get('src');
+	const trial = window.__trial = {
+		condition: 'xkt', src: requested, status: 'loading', bytes: null, fmfMs: null, readyMs: null,
+		error: null, renderer: null, buildId: null, modelLoaded: false, modelObjects: 0, pendingTranscodes: 0, completedTranscodes: 0
+	};
+	let timeout;
+	function fail(error) {
+		if (trial.status !== 'loading') return;
+		trial.error = String(error);
+		trial.status = 'failed';
+		clearTimeout(timeout);
+	}
+	window.addEventListener('unhandledrejection', (event) => fail(event.reason));
+	try {
+		if (!requested) throw new Error('Missing XKT src.');
+		const source = new URL(requested, location.href);
+		if (source.origin !== location.origin || !['127.0.0.1', 'localhost', '[::1]'].includes(source.hostname)) {
+			throw new Error('Use a same-origin loopback XKT URL.');
+		}
+		const response = await fetch('./build.json', { cache: 'no-store' });
+		if (!response.ok) throw new Error(`Harness identity HTTP ${response.status}.`);
+		const build = await response.json();
+		trial.renderer = `xeokit ${build.sdkVersion}`;
+		trial.buildId = build.buildId;
+		const viewer = new Viewer({ canvasId: 'model', transparent: false, dtxEnabled: true });
+		viewer.scene.canvas.backgroundColor = [0.95, 0.95, 0.95];
+		window.addEventListener('pagehide', () => viewer.destroy(), { once: true });
+		const transcoder = new KTX2TextureTranscoder({ viewer, transcoderPath: './basis/' });
+		const originalTranscode = transcoder.transcode.bind(transcoder);
+		transcoder.transcode = async (...args) => {
+			trial.pendingTranscodes += 1;
+			try {
+				await originalTranscode(...args);
+				trial.completedTranscodes += 1;
+			} catch (error) {
+				fail(error);
+			} finally {
+				trial.pendingTranscodes -= 1;
+				viewer.scene.glRedraw();
+			}
+		};
+		const loader = new XKTLoaderPlugin(viewer, { textureTranscoder: transcoder });
+		let start;
+		viewer.scene.on('rendered', () => {
+			if (trial.status !== 'loading' || !trial.modelLoaded) return;
+			const elapsed = performance.now() - start;
+			if (trial.fmfMs === null) {
+				trial.fmfMs = elapsed;
+				// Request a separate render even when all texture work finished before the first one.
+				requestAnimationFrame(() => viewer.scene.glRedraw());
+			} else if (trial.pendingTranscodes === 0) {
+				trial.readyMs = elapsed;
+				trial.status = 'ready';
+				clearTimeout(timeout);
+			}
+		});
+		timeout = setTimeout(() => fail('XKT trial exceeded 300 s.'), 300_000);
+		start = performance.now();
+		const artifact = await fetch(source, { redirect: 'error', cache: 'no-store' });
+		if (!artifact.ok) throw new Error(`XKT fetch HTTP ${artifact.status}.`);
+		const bytes = await artifact.arrayBuffer();
+		trial.bytes = bytes.byteLength;
+		const model = loader.load({ id: 'trial', xkt: bytes, edges: true, saoEnabled: false });
+		model.on('error', fail);
+		model.on('loaded', () => {
+			trial.modelObjects = viewer.scene.numObjects;
+			if (trial.modelObjects <= 0) {
+				fail('Loaded XKT has no scene objects.');
+				return;
+			}
+			viewer.cameraFlight.jumpTo(model);
+			trial.modelLoaded = true;
+			viewer.scene.glRedraw();
+		});
+	} catch (error) {
+		fail(error);
+	}
+</script>
+</body>
+</html>

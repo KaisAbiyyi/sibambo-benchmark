@@ -1,0 +1,25 @@
+{
+  "name": "@sibambo/xkt-baselines",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Research 01 XKT conversion and runtime harness",
+  "scripts": {
+    "check": "tsc -p .",
+    "test": "bun test ./test"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@loaders.gl/textures": "4.3.4",
+    "@xeokit/xeokit-convert": "1.3.2",
+    "@xeokit/xeokit-sdk": "2.6.114",
+    "pako": "2.1.0",
+    "sharp": "0.35.5"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.14",
+    "@types/pako": "2.0.4",
+    "typescript": "6.0.3"
+  }
+}
