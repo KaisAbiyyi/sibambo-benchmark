@@ -17,7 +17,7 @@
 1. **Option A.** The metric is its literal mathematical definition, the inclusive ball `Math.hypot(ref − cand) <= radius`. The frozen `5d089c8` grid oracle is historical evidence, not the definition. Where the two disagree, the definition wins.
 2. **Implementor = Alvin's agent, implement only.** It executes the WPs below literally. It does not plan, redesign, edit this plan, self-accept or merge.
 3. **Reviewer = Claude.** Either this planner session (Opus 5.5) or Claude Sonnet 5.5 is owner-approved to author the WP-H4 review. The reviewer may post PR comments, submit a GitHub "Request changes" review, and merge after acceptance. For this scope, this overrides the `sibambo-benchmark/AGENTS.md` rule that the implementor self-reviews and merges.
-4. **Hosted CI is available again.** The owner asked on 2026-11-30 for every billing-blocked run to be re-run. The planner re-ran 14 runs from 2026-11-24 to 2026-11-29. They were `in_progress` at freeze time, so no CI result is claimed here.
+4. **Hosted CI is available again.** The owner asked on 2026-11-30 for every billing-blocked run to be re-run. The planner re-ran 14 runs from 2026-11-24 to 2026-11-29, and **all 14 completed with success**. That includes `SIB-R1 GLB baselines` run 46284727095 and `Five-way browser integration` run 46284727100 on merge SHA `b6f3aa2`, whose tree equals G. This is hosted evidence for G's tree only. H still needs its own run (D21).
 
 ## Objective and User-Visible Definition of Done
 
