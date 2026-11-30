@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { compareGeometry, KdTree, type GeometryComparison, type GeometrySummary } from '../src/geometry';
+import { Document, NodeIO } from '@gltf-transform/core';
+import { compareGeometry, KdTree, summarizeGeometry, type GeometryComparison, type GeometrySummary } from '../src/geometry';
 import { compareGeometryLegacy } from './legacy-compare-geometry';
 
 type Vec3 = [number, number, number];
@@ -54,6 +55,60 @@ function expectIdentical(actual: GeometryComparison, expected: GeometryCompariso
 		} else {
 			expect({ field: key, value: actual[key] }).toEqual({ field: key, value });
 		}
+	}
+}
+
+/** Literal O(N·M) evaluation of the locked metric definition (plan D1 and D4). Normative oracle for I1. */
+function bruteForceDeviations(reference: GeometrySummary, candidate: GeometrySummary) {
+	const rp = reference.positions, cp = candidate.positions;
+	const diagonal = Math.hypot(...reference.bbox!.max.map((value, k) => value - reference.bbox!.min[k]));
+	const extent = Math.max(diagonal, 1e-9);
+	let max = 0;
+	for (let c = 0; c < cp.length; c += 3) {
+		let best = Infinity;
+		for (let r = 0; r < rp.length; r += 3) best = Math.min(best, Math.hypot(rp[r] - cp[c], rp[r + 1] - cp[c + 1], rp[r + 2] - cp[c + 2]));
+		max = Math.max(max, best);
+	}
+	for (let r = 0; r < rp.length; r += 3) {
+		let best = Infinity;
+		for (let c = 0; c < cp.length; c += 3) best = Math.min(best, Math.hypot(cp[c] - rp[r], cp[c + 1] - rp[r + 1], cp[c + 2] - rp[r + 2]));
+		max = Math.max(max, best);
+	}
+	const radius = max * 2 + extent * 1e-9;
+	const inRadius = (r: number, v: number) => Math.hypot(rp[r * 3] - cp[v * 3], rp[r * 3 + 1] - cp[v * 3 + 1], rp[r * 3 + 2] - cp[v * 3 + 2]) <= radius;
+	let uvDeviationMax: number | null = null;
+	let normalDeviationDegreesMax: number | null = null;
+	if (reference.uvs && candidate.uvs) {
+		const ru = reference.uvs, cu = candidate.uvs;
+		let worst = 0;
+		for (let v = 0; v < candidate.vertices; v += 1) {
+			let best = Infinity;
+			for (let r = 0; r < reference.vertices; r += 1) if (inRadius(r, v)) best = Math.min(best, Math.hypot(ru[r * 2] - cu[v * 2], ru[r * 2 + 1] - cu[v * 2 + 1]));
+			worst = Math.max(worst, Number.isFinite(best) ? best : Infinity);
+		}
+		uvDeviationMax = worst;
+	}
+	if (reference.normals && candidate.normals) {
+		const rn = reference.normals, cn = candidate.normals;
+		let worst = 0;
+		for (let v = 0; v < candidate.vertices; v += 1) {
+			let best = Infinity;
+			for (let r = 0; r < reference.vertices; r += 1) {
+				if (!inRadius(r, v)) continue;
+				const dot = rn[r * 3] * cn[v * 3] + rn[r * 3 + 1] * cn[v * 3 + 1] + rn[r * 3 + 2] * cn[v * 3 + 2];
+				best = Math.min(best, Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI);
+			}
+			worst = Math.max(worst, best);
+		}
+		normalDeviationDegreesMax = worst;
+	}
+	return { positionDeviationMax: max, uvDeviationMax, normalDeviationDegreesMax };
+}
+
+function expectBruteForce(actual: GeometryComparison, reference: GeometrySummary, candidate: GeometrySummary) {
+	const expected = bruteForceDeviations(reference, candidate);
+	for (const key of ['positionDeviationMax', 'uvDeviationMax', 'normalDeviationDegreesMax'] as const) {
+		expect({ field: key, identical: Object.is(actual[key], expected[key]) }).toEqual({ field: key, identical: true });
 	}
 }
 
@@ -201,13 +256,14 @@ for (let seed = 1; seed <= 8; seed += 1) {
 		const [reference, candidate] = wallsPlusOutlier(seed);
 		const comparison = compareGeometry(reference, candidate);
 		expectIdentical(comparison, compareGeometryLegacy(reference, candidate));
+		expectBruteForce(comparison, reference, candidate);
 		if (seed === 1) {
 			expect(comparison.exactGeometry).toBe('PASS');
 		}
 		if (seed >= 3) {
 			expect(comparison.exactGeometry).toBe('FAIL');
 		}
-	}, 30_000);
+	}, 60_000);
 }
 
 test('keeps deviations null when the candidate is empty', () => {
@@ -255,3 +311,71 @@ test('compares 200,000 wall vertices plus an outlier within twenty seconds', () 
 	expect(performance.now() - started).toBeLessThan(20_000);
 	expect(comparison.positionDeviationMax!).toBeGreaterThan(0);
 }, 60_000);
+
+// Regression for IMPLEMENTATION_REVIEW v1.2 P1 (plan v1.1 D15). The candidate at x = 1 - 2^-53 and the
+// reference at x = 2 are exactly `radius` (= 1) apart after rounding, so the inclusive ball admits the
+// matching normal. The frozen 5d089c8 grid (cell 1, reach 1) puts them in cells 0 and 2 and misses it.
+// The legacy result of 90 degrees is a grid artifact and an intentional exception to I1.
+const BOUNDARY_EDGE_X = 0.9999999999999999;
+const BOUNDARY_NEAR_X = 0.499999999;
+
+function expectBoundaryDivergence(reference: GeometrySummary, candidate: GeometrySummary) {
+	const comparison = compareGeometry(reference, candidate);
+	const legacy = compareGeometryLegacy(reference, candidate);
+	expectBruteForce(comparison, reference, candidate);
+	expect(comparison.bboxDiagonal).toBe(2);
+	expect(comparison.positionDeviationMax).toBe(0.499999999);
+	expect(comparison.positionDeviationMax! * 2 + comparison.bboxDiagonal! * 1e-9).toBe(1);
+	expect(Math.hypot(2 - BOUNDARY_EDGE_X, 0, 0)).toBe(1);
+	expect(comparison.normalDeviationDegreesMax).toBe(0);
+	expect(legacy.normalDeviationDegreesMax).toBe(90);
+	expectIdentical(comparison, { ...legacy, normalDeviationDegreesMax: 0 });
+}
+
+test('follows the inclusive radius where the frozen grid misses a boundary neighbour', () => {
+	const reference = summaryFrom(
+		new Float64Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 2, 0, 0, 2, 0, 0]),
+		new Float64Array([1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1]),
+		null
+	);
+	const candidate = summaryFrom(
+		new Float64Array([BOUNDARY_EDGE_X, 0, 0, BOUNDARY_NEAR_X, 0, 0, 2, 0, 0]),
+		new Float64Array([0, 0, 1, 1, 0, 0, 0, 0, 1]),
+		null
+	);
+	expectBoundaryDivergence(reference, candidate);
+});
+
+type BoundaryGroup = { x: number; normal: Vec3; count: number; indices: number[] };
+
+function boundaryGlb(groups: BoundaryGroup[]): Promise<Uint8Array> {
+	const document = new Document();
+	const buffer = document.createBuffer();
+	const scene = document.createScene('scene');
+	groups.forEach((group, index) => {
+		const normals = new Float32Array(group.count * 3);
+		for (let vertex = 0; vertex < group.count; vertex += 1) normals.set(group.normal, vertex * 3);
+		const primitive = document.createPrimitive()
+			.setAttribute('POSITION', document.createAccessor().setType('VEC3').setArray(new Float32Array(group.count * 3)).setBuffer(buffer))
+			.setAttribute('NORMAL', document.createAccessor().setType('VEC3').setArray(normals).setBuffer(buffer))
+			.setIndices(document.createAccessor().setType('SCALAR').setArray(new Uint16Array(group.indices)).setBuffer(buffer));
+		const mesh = document.createMesh('mesh-' + index).addPrimitive(primitive);
+		scene.addChild(document.createNode('node-' + index).setTranslation([group.x, 0, 0]).setMesh(mesh));
+	});
+	return new NodeIO().writeBinary(document);
+}
+
+test('follows the inclusive radius for a decoded GLB pair on the grid boundary', async () => {
+	const reference = await summarizeGeometry(await boundaryGlb([
+		{ x: 0, normal: [1, 0, 0], count: 3, indices: [0, 1, 2] },
+		{ x: 1, normal: [1, 0, 0], count: 3, indices: [0, 1, 2] },
+		{ x: 2, normal: [0, 0, 1], count: 2, indices: [0, 1, 1] }
+	]));
+	const candidate = await summarizeGeometry(await boundaryGlb([
+		{ x: BOUNDARY_EDGE_X, normal: [0, 0, 1], count: 3, indices: [0, 1, 2] },
+		{ x: BOUNDARY_NEAR_X, normal: [1, 0, 0], count: 3, indices: [0, 1, 2] },
+		{ x: 2, normal: [0, 0, 1], count: 3, indices: [0, 1, 2] }
+	]));
+	expect([reference.vertices, reference.triangles, candidate.vertices, candidate.triangles]).toEqual([8, 3, 9, 3]);
+	expectBoundaryDivergence(reference, candidate);
+});
