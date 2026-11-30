@@ -315,6 +315,7 @@ test('compares 200,000 wall vertices plus an outlier within twenty seconds', () 
 // Regression for IMPLEMENTATION_REVIEW v1.2 P1 (plan v1.1 D15). The candidate at x = 1 - 2^-53 and the
 // reference at x = 2 are exactly `radius` (= 1) apart after rounding, so the inclusive ball admits the
 // matching normal. The frozen 5d089c8 grid (cell 1, reach 1) puts them in cells 0 and 2 and misses it.
+// The legacy result of 90 degrees is a grid artifact and an intentional exception to I1.
 const BOUNDARY_EDGE_X = 0.9999999999999999;
 const BOUNDARY_NEAR_X = 0.499999999;
 
