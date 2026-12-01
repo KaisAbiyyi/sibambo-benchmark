@@ -14,17 +14,74 @@
 <script type="module">
 	import { Viewer, XKTLoaderPlugin, KTX2TextureTranscoder } from './xeokit-sdk.es.js';
 
-	const requested = new URLSearchParams(location.search).get('src');
+	const params = new URLSearchParams(location.search);
+	const requested = params.get('src');
+	const rawTimeout = params.get('timeoutMs');
+	const t0Ms = performance.now();
 	const trial = window.__trial = {
-		condition: 'xkt', src: requested, status: 'loading', bytes: null, fmfMs: null, readyMs: null,
-		error: null, renderer: null, buildId: null, modelLoaded: false, modelObjects: 0, pendingTranscodes: 0, completedTranscodes: 0
+		schema: 'sibambo-load-trial-v2',
+		condition: 'xkt',
+		src: requested,
+		status: 'loading',
+		bytes: null,
+		t0Ms,
+		fetchStartMs: null,
+		fetchEndMs: null,
+		fetchMs: null,
+		decodeStartMs: null,
+		fmfMs: null,
+		readyMs: null,
+		totalMs: null,
+		decodeToFmfMs: null,
+		fmfToReadyMs: null,
+		internalFirstAtMs: null,
+		internalReadyAtMs: null,
+		failureReason: null,
+		error: null,
+		renderer: null,
+		pipeline: 'xeokit XKTLoaderPlugin + KTX2TextureTranscoder',
+		buildId: null,
+		buildIdentity: null,
+		visibilityAtStart: document.visibilityState,
+		visibilityAtReady: null,
+		inspection: null,
+		modelLoaded: false,
+		modelObjects: 0,
+		pendingTranscodes: 0,
+		completedTranscodes: 0
 	};
 	let timeout;
-	function fail(error) {
+	function classifyError(error, explicitReason) {
+		if (explicitReason) return explicitReason;
+		const msg = String(error).toLowerCase();
+		if (msg.includes('exceeded') || msg.includes('timeout')) return 'TIMEOUT';
+		if (msg.includes('http ') || msg.includes('fetch')) return 'FETCH_ERROR';
+		if (msg.includes('no scene objects')) return 'EMPTY_GEOMETRY';
+		if (msg.includes('ktx2') || msg.includes('texture') || msg.includes('transcod')) return 'TEXTURE_ERROR';
+		if (msg.includes('webgl')) return 'WEBGL_ERROR';
+		if (msg.includes('missing') || msg.includes('loopback') || msg.includes('timeoutms')) return 'INVALID_ARGS';
+		return 'DECODE_ERROR';
+	}
+	function fail(error, explicitReason) {
 		if (trial.status !== 'loading') return;
+		trial.failureReason = classifyError(error, explicitReason);
 		trial.error = String(error);
+		trial.fmfMs = null;
+		trial.readyMs = null;
+		trial.totalMs = performance.now() - t0Ms;
 		trial.status = 'failed';
 		clearTimeout(timeout);
+	}
+	function readGlRenderer(viewer) {
+		try {
+			const gl = viewer?.scene?.canvas?.gl;
+			if (!gl) return null;
+			const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+			const unmasked = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null;
+			return unmasked || gl.getParameter(gl.RENDERER) || null;
+		} catch {
+			return null;
+		}
 	}
 	window.addEventListener('unhandledrejection', (event) => fail(event.reason));
 	try {
@@ -33,14 +90,34 @@
 		if (source.origin !== location.origin || !['127.0.0.1', 'localhost', '[::1]'].includes(source.hostname)) {
 			throw new Error('Use a same-origin loopback XKT URL.');
 		}
+		let timeoutMs = 300_000;
+		if (rawTimeout !== null && rawTimeout.trim() !== '') {
+			if (!/^\d+$/.test(rawTimeout.trim())) throw new Error('Invalid timeoutMs parameter.');
+			timeoutMs = Number(rawTimeout.trim());
+			if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 1_800_000) {
+				throw new Error('timeoutMs out of allowed range (1..1800000).');
+			}
+		}
+
 		const response = await fetch('./build.json', { cache: 'no-store' });
 		if (!response.ok) throw new Error(`Harness identity HTTP ${response.status}.`);
 		const build = await response.json();
-		trial.renderer = `xeokit ${build.sdkVersion}`;
 		trial.buildId = build.buildId;
+		try {
+			const appBuild = await fetch('/__build.json', { cache: 'no-store' });
+			if (appBuild.ok) {
+				trial.buildIdentity = await appBuild.json();
+			}
+		} catch {
+			// Standalone xkt-baselines smoke test runs without the SvelteKit server.
+		}
+
 		const viewer = new Viewer({ canvasId: 'model', transparent: false, dtxEnabled: true });
 		viewer.scene.canvas.backgroundColor = [0.95, 0.95, 0.95];
+		const glName = readGlRenderer(viewer);
+		trial.renderer = glName ? `xeokit ${build.sdkVersion} (${glName})` : `xeokit ${build.sdkVersion}`;
 		window.addEventListener('pagehide', () => viewer.destroy(), { once: true });
+
 		const transcoder = new KTX2TextureTranscoder({ viewer, transcoderPath: './basis/' });
 		const originalTranscode = transcoder.transcode.bind(transcoder);
 		transcoder.transcode = async (...args) => {
@@ -49,39 +126,57 @@
 				await originalTranscode(...args);
 				trial.completedTranscodes += 1;
 			} catch (error) {
-				fail(error);
+				fail(error, 'TEXTURE_ERROR');
 			} finally {
 				trial.pendingTranscodes -= 1;
 				viewer.scene.glRedraw();
 			}
 		};
 		const loader = new XKTLoaderPlugin(viewer, { textureTranscoder: transcoder });
-		let start;
+
 		viewer.scene.on('rendered', () => {
 			if (trial.status !== 'loading' || !trial.modelLoaded) return;
-			const elapsed = performance.now() - start;
+			const now = performance.now();
+			const elapsed = now - trial.t0Ms;
 			if (trial.fmfMs === null) {
+				trial.internalFirstAtMs = now;
 				trial.fmfMs = elapsed;
+				trial.decodeToFmfMs = trial.decodeStartMs === null ? null : now - trial.decodeStartMs;
 				// Request a separate render even when all texture work finished before the first one.
 				requestAnimationFrame(() => viewer.scene.glRedraw());
 			} else if (trial.pendingTranscodes === 0) {
+				trial.internalReadyAtMs = now;
 				trial.readyMs = elapsed;
+				trial.fmfToReadyMs = elapsed - trial.fmfMs;
+				trial.totalMs = elapsed;
+				trial.visibilityAtReady = document.visibilityState;
+				trial.inspection = {
+					modelObjects: trial.modelObjects,
+					pendingTranscodes: trial.pendingTranscodes,
+					completedTranscodes: trial.completedTranscodes,
+					sdkVersion: build.sdkVersion
+				};
 				trial.status = 'ready';
 				clearTimeout(timeout);
 			}
 		});
-		timeout = setTimeout(() => fail('XKT trial exceeded 300 s.'), 300_000);
-		start = performance.now();
-		const artifact = await fetch(source, { redirect: 'error', cache: 'no-store' });
+
+		timeout = setTimeout(() => fail(`XKT trial exceeded ${timeoutMs} ms.`, 'TIMEOUT'), timeoutMs);
+		trial.fetchStartMs = performance.now();
+		const artifact = await fetch(source, { redirect: 'error' });
 		if (!artifact.ok) throw new Error(`XKT fetch HTTP ${artifact.status}.`);
 		const bytes = await artifact.arrayBuffer();
+		trial.fetchEndMs = performance.now();
+		trial.fetchMs = trial.fetchEndMs - trial.fetchStartMs;
 		trial.bytes = bytes.byteLength;
+		if (bytes.byteLength === 0) throw new Error('Empty payload (0 bytes).');
+		trial.decodeStartMs = performance.now();
 		const model = loader.load({ id: 'trial', xkt: bytes, edges: true, saoEnabled: false });
-		model.on('error', fail);
+		model.on('error', (error) => fail(error, 'DECODE_ERROR'));
 		model.on('loaded', () => {
 			trial.modelObjects = viewer.scene.numObjects;
 			if (trial.modelObjects <= 0) {
-				fail('Loaded XKT has no scene objects.');
+				fail('Loaded XKT has no scene objects.', 'EMPTY_GEOMETRY');
 				return;
 			}
 			viewer.cameraFlight.jumpTo(model);

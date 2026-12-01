@@ -24,16 +24,26 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: tooling/glb-baselines
+      - run: bun install --frozen-lockfile
+        working-directory: tooling/xkt-baselines
       - run: bun tooling/five-way/generate.ts
       - run: bun run check
-      - run: bun test apps/benchmark/unit/five-way.test.ts
+      - run: bun test apps/benchmark/unit/five-way.test.ts apps/benchmark/unit/harness-contract.test.ts
       - run: bun test packages
       - run: bun test
         working-directory: tooling/glb-baselines
+      - run: bun test
+        working-directory: tooling/xkt-baselines
+      - run: bunx --no-install tsc -p .
+        working-directory: tooling/load-harness
+      - run: bun run build
+      - run: bun test ./test
+        working-directory: tooling/load-harness
       - run: bunx playwright install --with-deps chromium
       - run: bunx playwright test --config playwright.five-way.config.ts
         working-directory: apps/benchmark
-      - run: bun run build
+      - run: bunx playwright test --config playwright.harness.config.ts
+        working-directory: apps/benchmark
       - uses: actions/upload-artifact@v4
         if: always()
         with:
