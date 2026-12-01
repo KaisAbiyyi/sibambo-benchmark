@@ -1,0 +1,10 @@
+{
+  "name": "@sibambo/load-harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test ./test",
+    "typecheck": "bunx --no-install tsc -p ."
+  }
+}

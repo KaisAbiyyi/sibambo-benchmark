@@ -45,15 +45,19 @@ try {
 	}
 	const valid = await observe('/synthetic.xkt');
 	assert.equal(valid.status, 'ready', JSON.stringify({ valid, errors }));
+	assert.equal(valid.schema, 'sibambo-load-trial-v2');
 	assert(valid.modelLoaded);
 	assert.equal(valid.modelObjects, 4);
-	assert(valid.fmfMs > 0 && valid.readyMs > valid.fmfMs);
+	assert(valid.fetchMs >= 0 && valid.fmfMs > 0 && valid.readyMs >= valid.fmfMs && valid.totalMs >= valid.readyMs);
 	assert.equal(valid.bytes, readFileSync(artifact).byteLength);
 	assert.equal(valid.pendingTranscodes, 0);
 	assert.equal(valid.completedTranscodes, 4);
 	assert.match(valid.buildId, /^[a-f0-9]{64}$/);
 	const missing = await observe('/missing.xkt');
 	assert.equal(missing.status, 'failed');
+	assert.equal(missing.failureReason, 'FETCH_ERROR');
+	assert.equal(missing.fmfMs, null);
+	assert.equal(missing.readyMs, null);
 	assert.match(missing.error, /HTTP 404/);
 	assert.deepEqual(errors, []);
 	const userAgent = await page.evaluate(() => navigator.userAgent);
