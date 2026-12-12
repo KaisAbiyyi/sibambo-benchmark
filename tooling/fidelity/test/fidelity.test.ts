@@ -2,6 +2,7 @@ import { buildBomc } from '../../five-way/bomc-fixture';
 import { describe, expect, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
 import { compareAabbs } from '../src/aabb';
+import { withoutImageDecoding } from '../src/geometry-loader';
 import { readBomcInstances, readXktInstances } from '../src/readers';
 import { buildSoup, soupBounds, type Instance } from '../src/soup';
 import { compareSurfaces, mulberry32, pointTriangleDistanceSquared, TriangleBvh } from '../src/surface';
@@ -112,4 +113,12 @@ test('the BOMC reader returns the triangles the viewer receives, for both profil
 		expect(soup.skippedNonFinite).toBe(0);
 		expect(compareSurfaces(soup, soup, 100).hausdorff).toBeLessThan(1e-6);
 	}
+});
+
+test('the image step is removed from the current loader, and a changed loader is rejected', async () => {
+	const source = await Bun.file(new URL('../../../packages/e4-import/src/bomc-loader.ts', import.meta.url)).text();
+	const patched = withoutImageDecoding(source);
+	expect(patched).not.toContain('await decodeBomcJcmToPng(');
+	expect(patched).toContain('await hydrateSemanticMaterials([], [], {})');
+	expect(() => withoutImageDecoding(patched)).toThrow('bomc-loader.ts changed');
 });

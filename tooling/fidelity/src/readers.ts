@@ -1,6 +1,7 @@
 import { inflateSync } from 'node:zlib';
 import { readDocument } from '../../glb-baselines/src/geometry';
-import { BomcLoader } from '../../../packages/e4-import/src/index';
+import { SceneVisibilityIndex } from '../../../packages/viewport/src/scene-visibility';
+import { importGeometryLoader } from './geometry-loader';
 import type { Instance } from './soup';
 
 export type ReadResult = { instances: Instance[]; nonTrianglePrimitives: number; notes: string[] };
@@ -86,19 +87,38 @@ export function readXktInstances(bytes: Uint8Array): ReadResult {
 	return { instances, nonTrianglePrimitives, notes: [] };
 }
 
-/** The geometry the BOMC viewer receives: every render group of the prepared runtime scene. */
+/**
+ * The geometry the BOMC viewer draws: the render groups of the prepared runtime scene, filtered by the scene that was active at export.
+ * A BOMC file also stores hidden objects and the objects of other scenes; the same rules as PreparedSceneViewport.refreshVisibility apply.
+ */
 export async function readBomcInstances(bytes: Uint8Array): Promise<ReadResult> {
 	const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-	const { preparedRuntimeScene: scene } = await new BomcLoader().load(buffer, 'model.bomc', { prepareSolid: false });
+	const { BomcLoader } = await importGeometryLoader();
+	const loaded = await new BomcLoader().load(buffer, 'model.bomc', { prepareSolid: false });
+	const scene = loaded.preparedRuntimeScene;
+	const active = loaded.scenes?.find((item) => item.isActiveAtExport) ?? null;
+	const visibility = active ? new SceneVisibilityIndex(active) : null;
+	const compiled = visibility && scene.occurrenceHierarchy ? visibility.compileOccurrenceVisibility(scene.occurrenceHierarchy) : null;
 	const meshes = new Map(scene.meshes.map((mesh) => [mesh.sourceMeshIndex, mesh]));
 	const instances: Instance[] = [];
 	const sides: Record<string, number> = {};
+	let hiddenTriangles = 0, placeholderTriangles = 0;
 	for (const group of scene.groups) {
 		const positions = group.batchPositions ?? meshes.get(group.sourceMeshIndex)?.positions;
 		if (!positions) throw new Error(`BOMC group refers to missing mesh ${group.sourceMeshIndex}.`);
-		const copies = group.matrices.length / 16;
-		sides[group.renderSide ?? 'unset'] = (sides[group.renderSide ?? 'unset'] ?? 0) + (group.indices.length / 3) * copies;
-		for (let copy = 0; copy < copies; copy += 1) instances.push({ positions, indices: group.indices, matrix: group.matrices.subarray(copy * 16, copy * 16 + 16), material: group.materialName ?? '' });
+		const copies = group.matrices.length / 16, triangles = group.indices.length / 3;
+		const inScene = !active || !group.visibleSceneSignatures?.length || group.visibleSceneSignatures.includes(active.visibilitySignature);
+		for (let copy = 0; copy < copies; copy += 1) {
+			if (!inScene || (visibility && !visibility.isOccurrenceVisible(group.occurrenceInstanceIndices?.[copy], group.occurrenceTagIndices?.[copy], group.occurrenceHierarchyIndices?.[copy], compiled))) { hiddenTriangles += triangles; continue; }
+			sides[group.renderSide ?? 'unset'] = (sides[group.renderSide ?? 'unset'] ?? 0) + triangles;
+			if (group.definitionIndex === -1) placeholderTriangles += triangles;
+			instances.push({ positions, indices: group.indices, matrix: group.matrices.subarray(copy * 16, copy * 16 + 16), material: group.materialName ?? '' });
+		}
 	}
-	return { instances, nonTrianglePrimitives: 0, notes: [`render-side triangles: ${JSON.stringify(sides)}`] };
+	return { instances, nonTrianglePrimitives: 0, notes: [
+		`render-side triangles: ${JSON.stringify(sides)}`,
+		`scenes: ${loaded.scenes?.length ?? 0}, marked active: ${active ? 'yes' : 'no'}; triangles hidden in the active scene: ${hiddenTriangles}`,
+		`image/text placeholder triangles: ${placeholderTriangles}`,
+		`active section planes (not applied): ${active?.sectionState?.sectionCutsDisplayed ? active.sectionState.activeSectionPlaneIds.length : 0}`
+	] };
 }

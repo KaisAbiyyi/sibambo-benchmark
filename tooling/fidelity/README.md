@@ -12,4 +12,11 @@ bun src/cli.ts csv --list artifacts.json --out <dir>
 
 `artifacts.json` is a list of `{ familyId, condition, path, sha256 }`. Each pair runs in its own process. A pair that fails is recorded as `NOT_RUN` with the reason; run the command again to retry it.
 
-Limits: the sampled Hausdorff distance is a lower bound of the true one. Surface distance does not see normals, UVs, materials or which side of a face is visible. The BOMC reader returns the render groups the viewer receives, so faces with separate front and back groups are counted twice in area.
+Limits: the sampled Hausdorff distance is a lower bound of the true one. Surface distance does not see normals, UVs, materials or which side of a face is visible.
+
+BOMC specifics:
+
+- The reader returns what `PreparedSceneViewport` draws in the scene marked active at export. Hidden objects and objects of other scenes are stored in the file but not compared; the receipt notes how many triangles that is. The GLB files have no scenes and may still contain objects that are hidden in that scene, which then shows up as reference-to-candidate distance.
+- Section planes are not applied; the receipt notes how many are active.
+- Textures are not decoded (`src/geometry-loader.ts`), because that needs browser image APIs. Encoded texture hashes are still checked.
+- Faces with separate front and back groups are counted twice in area.
