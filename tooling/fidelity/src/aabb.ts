@@ -13,6 +13,12 @@ export type AabbComparison = {
 	globalBoundsMaxDifference: number; referenceDiagonal: number;
 };
 
+/** Distinct embedded images by byte hash. */
+export function compareImages(reference: readonly string[], candidate: readonly string[]) {
+	const a = new Set(reference), b = new Set(candidate);
+	return { reference: a.size, candidate: b.size, identical: [...a].filter((hash) => b.has(hash)).length };
+}
+
 export function worldBoxes(instances: readonly Instance[]): Box[] {
 	const local = new Map<ArrayLike<number>, [Vec3, Vec3]>();
 	return instances.map((instance) => {

@@ -3,7 +3,7 @@
 Compares the geometry of each format with the `glb-standard` export of the same model, in world space (metres).
 
 - **Surface distance** (all conditions): 1,000,000 area-weighted samples per side, seed `20261115`, exact point-to-triangle distance. Hausdorff is the larger of the two directional maxima over the samples. Chamfer is the mean of the two directional means. Both are also given relative to the reference diagonal.
-- **AABB** (GLB conditions only): primitive instances matched by triangle count, material name and position. XKT and BOMC do not keep a comparable partition.
+- **AABB** (GLB conditions only): primitive instances matched by triangle count, material name and position. XKT and BOMC do not keep a comparable partition. The number of distinct embedded images and how many are byte-identical is reported too.
 
 ```
 bun src/cli.ts run --list artifacts.json --root <artifact root> --out <dir> [--families M01,M02]

@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { readDocument } from '../../glb-baselines/src/geometry';
 import { SceneVisibilityIndex } from '../../../packages/viewport/src/scene-visibility';
 import { importGeometryLoader } from './geometry-loader';
 import type { Instance } from './soup';
 
-export type ReadResult = { instances: Instance[]; nonTrianglePrimitives: number; notes: string[] };
+export type ReadResult = { instances: Instance[]; nonTrianglePrimitives: number; notes: string[]; /** Sorted SHA-256 of each embedded image, GLB only. */ imageHashes?: string[] };
 
 const floatPositions = (accessor: { getCount(): number; getElement(index: number, target: number[]): number[] }) => {
 	const out = new Float32Array(accessor.getCount() * 3);
@@ -32,7 +33,8 @@ export async function readGlbInstances(bytes: Uint8Array): Promise<ReadResult> {
 			instances.push({ ...geometry, matrix, material: primitive.getMaterial()?.getName() ?? '' });
 		}
 	}
-	return { instances, nonTrianglePrimitives, notes: [] };
+	const imageHashes = document.getRoot().listTextures().map((texture) => createHash('sha256').update(texture.getImage() ?? new Uint8Array(0)).digest('hex')).sort();
+	return { instances, nonTrianglePrimitives, notes: [], imageHashes };
 }
 
 /** XKT v12 positions, following SDK 2.6.114 ParserV12: tile-quantized geometry, or reused geometry with a mesh matrix around the tile centre. */

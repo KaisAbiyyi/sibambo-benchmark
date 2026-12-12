@@ -1,7 +1,7 @@
 import { buildBomc } from '../../five-way/bomc-fixture';
 import { describe, expect, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
-import { compareAabbs } from '../src/aabb';
+import { compareAabbs, compareImages } from '../src/aabb';
 import { withoutImageDecoding } from '../src/geometry-loader';
 import { readBomcInstances, readXktInstances } from '../src/readers';
 import { buildSoup, soupBounds, type Instance } from '../src/soup';
@@ -67,6 +67,10 @@ test('AABB matching reports deviation, and a different material stays unmatched'
 	const r = compareAabbs([quad(0), { ...quad(2), material: 'other' }], [moved, quad(2)]);
 	expect([r.matched, r.unmatched]).toEqual([1, 1]);
 	expect(r.absolute!.max).toBeCloseTo(0.01, 9);
+});
+
+test('images are compared as sets of byte hashes', () => {
+	expect(compareImages(['a', 'a', 'b'], ['b', 'c'])).toEqual({ reference: 2, candidate: 2, identical: 1 });
 });
 
 test('XKT v12 decodes single-use tile geometry and reused geometry around the tile centre', () => {
