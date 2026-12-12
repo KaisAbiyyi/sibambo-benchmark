@@ -52,7 +52,7 @@ async function pair(referencePath: string, candidatePath: string, condition: str
 	return {
 		hashes, aabb, images, surface, bounds: { reference: { min, max }, candidate: soupBounds(b) },
 		triangles: { reference: a.count, candidate: b.count }, skippedNonFinite: { reference: a.skippedNonFinite, candidate: b.skippedNonFinite },
-		nonTrianglePrimitives: { reference: reference.nonTrianglePrimitives, candidate: candidate.nonTrianglePrimitives }, notes: candidate.notes,
+		nonTrianglePrimitives: { reference: reference.nonTrianglePrimitives, candidate: candidate.nonTrianglePrimitives }, notes: { reference: reference.notes, candidate: candidate.notes },
 		/** Coordinates are rounded to Float32 around the scene centre, so differences below this are not meaningful. */
 		resolution: Math.max(...max.map((v, i) => (v - min[i]) / 2)) * 2 ** -24, durationMs: performance.now() - started, peakRssBytes: process.resourceUsage().maxRSS * 1024
 	};
@@ -102,7 +102,7 @@ function csv() {
 		const r = receipt?.result, s = r?.surface, a = r?.aabb;
 		return [item.familyId, item.condition, receipt?.status ?? 'NOT_RUN', receipt ? receipt.reason ?? '' : 'No receipt.', r?.triangles.reference, r?.triangles.candidate, s?.referenceDiagonal, s?.hausdorff, s?.chamfer, s?.hausdorffRelative, s?.chamferRelative,
 			s?.candidateToReference.mean, s?.candidateToReference.p99, s?.candidateToReference.max, s?.referenceToCandidate.mean, s?.referenceToCandidate.p99, s?.referenceToCandidate.max, s?.candidateToReference.within1mm, s?.referenceToCandidate.within1mm, s?.referenceArea, s?.candidateArea,
-			a ? 'PASS' : AABB_CONDITIONS.has(item.condition) ? 'NOT_RUN' : 'NOT_RUN: no comparable material names or primitive partition', a?.matched, a?.unmatched, a?.absolute?.median, a?.absolute?.p99, a?.absolute?.max, a?.relativeToExtent?.median, a?.relativeToExtent?.p99, a?.relativeToExtent?.max, a?.globalBoundsMaxDifference, r?.images?.reference, r?.images?.candidate, r?.images?.identical, r?.notes.join(' | ')];
+			a ? 'PASS' : AABB_CONDITIONS.has(item.condition) ? 'NOT_RUN' : 'NOT_RUN: no comparable material names or primitive partition', a?.matched, a?.unmatched, a?.absolute?.median, a?.absolute?.p99, a?.absolute?.max, a?.relativeToExtent?.median, a?.relativeToExtent?.p99, a?.relativeToExtent?.max, a?.globalBoundsMaxDifference, r?.images?.reference, r?.images?.candidate, r?.images?.identical, r ? [...r.notes.reference.map((note) => `reference ${note}`), ...r.notes.candidate].join(' | ') : ''];
 	});
 	const cell = (value: unknown) => { const text = value === undefined || value === null ? '' : String(value); return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; };
 	writeFileSync(join(out, 'fidelity.csv'), [header, ...rows].map((row) => row.map(cell).join(',')).join('\n') + '\n');

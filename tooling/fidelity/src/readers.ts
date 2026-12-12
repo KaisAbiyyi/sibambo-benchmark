@@ -14,16 +14,50 @@ const floatPositions = (accessor: { getCount(): number; getElement(index: number
 	return out;
 };
 
-/** Every node that carries a mesh, as in fidelity.mjs. Meshopt, Draco and quantized positions are decoded by glTF-Transform. */
+const multiply = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+	const out = new Array<number>(16);
+	for (let c = 0; c < 4; c += 1) for (let r = 0; r < 4; r += 1) out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+	return out;
+};
+
+/** True when the axes of a column-major matrix are not perpendicular, so translation, rotation and scale cannot represent it. */
+export function isSheared(m: ArrayLike<number>) {
+	const axes = [0, 4, 8].map((c) => [m[c], m[c + 1], m[c + 2]]), lengths = axes.map((v) => Math.hypot(v[0], v[1], v[2]));
+	if (Math.min(...lengths) < 1e-12) return false;
+	return [[0, 1], [0, 2], [1, 2]].some(([i, j]) => Math.abs(axes[i][0] * axes[j][0] + axes[i][1] * axes[j][1] + axes[i][2] * axes[j][2]) / (lengths[i] * lengths[j]) > 1e-3);
+}
+
+function readGlbJson(bytes: Uint8Array): { nodes?: Array<{ name?: string; mesh?: number; matrix?: number[] }> } {
+	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	return JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + view.getUint32(12, true))));
+}
+
+/**
+ * Every node that carries a mesh, as in fidelity.mjs. Meshopt, Draco and quantized positions are decoded by glTF-Transform.
+ * Node matrices come from the file itself: glTF-Transform splits them into translation, rotation and scale, which drops shear.
+ */
 export async function readGlbInstances(bytes: Uint8Array): Promise<ReadResult> {
 	const document = await readDocument(bytes);
+	const nodes = document.getRoot().listNodes(), source = readGlbJson(bytes).nodes ?? [];
+	if (nodes.length !== source.length || nodes.some((node, i) => node.getName() !== (source[i].name ?? '') || (node.getMesh() !== null) !== (source[i].mesh !== undefined))) throw new Error('GLB nodes do not match the file order.');
+	const local = new Map(nodes.map((node, i) => [node, source[i].matrix ?? Array.from(node.getMatrix())]));
+	const world = new Map<(typeof nodes)[number], number[]>();
+	const worldOf = (node: (typeof nodes)[number]): number[] => {
+		let matrix = world.get(node);
+		if (!matrix) {
+			const parent = node.getParentNode();
+			world.set(node, matrix = parent ? multiply(worldOf(parent), local.get(node)!) : local.get(node)!);
+		}
+		return matrix;
+	};
+	const sheared = source.filter((node) => node.matrix && isSheared(node.matrix)).length;
 	const cache = new Map<object, { positions: Float32Array; indices: ArrayLike<number> | null }>();
 	const instances: Instance[] = [];
 	let nonTrianglePrimitives = 0;
-	for (const node of document.getRoot().listNodes()) {
+	for (const node of nodes) {
 		const mesh = node.getMesh();
 		if (!mesh) continue;
-		const matrix = Array.from(node.getWorldMatrix());
+		const matrix = worldOf(node);
 		for (const primitive of mesh.listPrimitives()) {
 			const position = primitive.getAttribute('POSITION');
 			if (!position) continue;
@@ -34,7 +68,7 @@ export async function readGlbInstances(bytes: Uint8Array): Promise<ReadResult> {
 		}
 	}
 	const imageHashes = document.getRoot().listTextures().map((texture) => createHash('sha256').update(texture.getImage() ?? new Uint8Array(0)).digest('hex')).sort();
-	return { instances, nonTrianglePrimitives, notes: [], imageHashes };
+	return { instances, nonTrianglePrimitives, notes: [`nodes with a sheared matrix: ${sheared}`], imageHashes };
 }
 
 /** XKT v12 positions, following SDK 2.6.114 ParserV12: tile-quantized geometry, or reused geometry with a mesh matrix around the tile centre. */

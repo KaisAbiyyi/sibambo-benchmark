@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { deflateSync } from 'node:zlib';
 import { compareAabbs, compareImages } from '../src/aabb';
 import { withoutImageDecoding } from '../src/geometry-loader';
-import { readBomcInstances, readXktInstances } from '../src/readers';
+import { isSheared, readBomcInstances, readGlbInstances, readXktInstances } from '../src/readers';
 import { buildSoup, soupBounds, type Instance } from '../src/soup';
 import { compareSurfaces, mulberry32, pointTriangleDistanceSquared, TriangleBvh } from '../src/surface';
 
@@ -71,6 +71,30 @@ test('AABB matching reports deviation, and a different material stays unmatched'
 
 test('images are compared as sets of byte hashes', () => {
 	expect(compareImages(['a', 'a', 'b'], ['b', 'c'])).toEqual({ reference: 2, candidate: 2, identical: 1 });
+});
+
+test('a sheared node matrix in a GLB is kept, also below a parent', async () => {
+	const positions = new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer);
+	const shear = [1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+	const json = new TextEncoder().encode(JSON.stringify({
+		asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }],
+		nodes: [{ name: 'parent', translation: [10, 0, 0], scale: [2, 1, 1], children: [1] }, { name: 'child', mesh: 0, matrix: shear }],
+		meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 0] }],
+		bufferViews: [{ buffer: 0, byteLength: 36 }], buffers: [{ byteLength: 36 }]
+	}));
+	const padded = new Uint8Array(Math.ceil(json.length / 4) * 4).fill(32);
+	padded.set(json);
+	const glb = new Uint8Array(28 + padded.length + 36), view = new DataView(glb.buffer);
+	[0x46546c67, 2, glb.length, padded.length, 0x4e4f534a].forEach((v, i) => view.setUint32(i * 4, v, true));
+	glb.set(padded, 20);
+	view.setUint32(20 + padded.length, 36, true);
+	view.setUint32(24 + padded.length, 0x004e4942, true);
+	glb.set(positions, 28 + padded.length);
+	const { instances, notes } = await readGlbInstances(glb);
+	expect(isSheared(shear)).toBe(true);
+	expect(notes).toEqual(['nodes with a sheared matrix: 1']);
+	// (0,1,0) -> shear (1,1,0) -> parent (12,1,0)
+	expect(Array.from(buildSoup(instances, [0, 0, 0]).triangles)).toEqual([10, 0, 0, 12, 0, 0, 12, 1, 0]);
 });
 
 test('XKT v12 decodes single-use tile geometry and reused geometry around the tile centre', () => {
