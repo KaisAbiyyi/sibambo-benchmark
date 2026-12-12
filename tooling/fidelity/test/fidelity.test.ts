@@ -4,7 +4,7 @@ import { deflateSync } from 'node:zlib';
 import { compareAabbs, compareImages } from '../src/aabb';
 import { withoutImageDecoding } from '../src/geometry-loader';
 import { isSheared, readBomcInstances, readGlbInstances, readXktInstances } from '../src/readers';
-import { buildSoup, soupBounds, type Instance } from '../src/soup';
+import { buildSoup, soupBounds, transformPoint, type Instance } from '../src/soup';
 import { compareSurfaces, mulberry32, pointTriangleDistanceSquared, TriangleBvh } from '../src/surface';
 
 const quad = (z: number, size = 1): Instance => ({ positions: [0, 0, z, size, 0, z, size, size, z, 0, size, z], indices: [0, 1, 2, 0, 2, 3], matrix: null, material: 'm' });
@@ -67,6 +67,10 @@ test('AABB matching reports deviation, and a different material stays unmatched'
 	const r = compareAabbs([quad(0), { ...quad(2), material: 'other' }], [moved, quad(2)]);
 	expect([r.matched, r.unmatched]).toEqual([1, 1]);
 	expect(r.absolute!.max).toBeCloseTo(0.01, 9);
+});
+
+test('a uniform scale in the last matrix element is applied', () => {
+	expect(transformPoint([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 6, 8, 2], 2, 2, 2)).toEqual([3, 4, 5]);
 });
 
 test('images are compared as sets of byte hashes', () => {

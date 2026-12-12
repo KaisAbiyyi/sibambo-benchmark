@@ -11,9 +11,11 @@ export type Vec3 = [number, number, number];
 /** World triangles as Float32 relative to `origin`. Transforms are evaluated in Float64 before the final rounding. */
 export type Soup = { origin: Vec3; triangles: Float32Array; count: number; skippedNonFinite: number };
 
+/** SketchUp can store a uniform scale in the last matrix element, and the GPU divides by it, so this does too. */
 export function transformPoint(m: ArrayLike<number> | null, x: number, y: number, z: number): Vec3 {
 	if (!m) return [x, y, z];
-	return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+	const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+	return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w, (m[1] * x + m[5] * y + m[9] * z + m[13]) / w, (m[2] * x + m[6] * y + m[10] * z + m[14]) / w];
 }
 
 export const triangleCount = (instance: Instance) => Math.floor((instance.indices ? instance.indices.length : instance.positions.length / 3) / 3);
