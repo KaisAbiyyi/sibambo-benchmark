@@ -1,0 +1,8 @@
+{
+  "name": "@sibambo/fidelity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SIB-R1-ITCON-001 WP6 geometric fidelity (AABB and two-sided surface distance). Uses the pinned glb-baselines toolchain and the e4-import reader.",
+  "scripts": { "test": "bun test ./test" }
+}
