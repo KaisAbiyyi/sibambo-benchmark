@@ -1478,7 +1478,7 @@ function buildRuntime(
 				bucket.push(occurrence);
 				byMaterial.set(effective, bucket);
 			}
-			for (const [materialIndex, materialOccurrences] of byMaterial) {
+			for (const { materialIndex, occurrences: materialOccurrences, mirrored } of splitMirrored(byMaterial)) {
 				const matrices = new Float32Array(materialOccurrences.length * 16);
 				const groupWorldBox = new Box3();
 				for (let index = 0; index < materialOccurrences.length; index += 1) {
@@ -1488,6 +1488,7 @@ function buildRuntime(
 					worldBox.union(instanceBox);
 				}
 				const indices = positions.length / 3 <= 0xffff ? new Uint16Array(partition.indices) : new Uint32Array(partition.indices);
+				if (mirrored) reverseWinding(indices);
 				const material = materialIndex !== MISSING ? materials[materialIndex] : undefined;
 				if (material && material.texture !== MISSING) {
 					const occurrenceCount = materialOccurrences.length;
@@ -1593,6 +1594,21 @@ function triangleAreaSum(indices: ArrayLike<number>, positions: ArrayLike<number
 		area += b.clone().sub(a).cross(c.clone().sub(a)).length() / 2;
 	}
 	return area;
+}
+
+/** A mirrored copy turns its triangles inside out, which would show each face's back material; such copies get their own group. */
+function splitMirrored(byMaterial: ReadonlyMap<number, Occurrence[]>) {
+	return [...byMaterial].flatMap(([materialIndex, all]) => [false, true]
+		.map((mirrored) => ({ materialIndex, mirrored, occurrences: all.filter(({ matrix }) => (matrix.determinant() < 0) === mirrored) }))
+		.filter(({ occurrences }) => occurrences.length > 0));
+}
+
+export function reverseWinding(indices: Uint16Array | Uint32Array) {
+	for (let index = 0; index < indices.length; index += 3) {
+		const second = indices[index + 1];
+		indices[index + 1] = indices[index + 2];
+		indices[index + 2] = second;
+	}
 }
 
 function materialTexturePath(material: MaterialRecord | undefined, textures: readonly TextureRecord[]) {
