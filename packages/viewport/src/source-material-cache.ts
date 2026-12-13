@@ -94,7 +94,10 @@ export class RuntimeMaterialCache {
 		const source = base || definedOverrides ? { ...(base ?? { index: normalizedIndex, id: 'source-neutral', opacity: 1, colorSpace: 'linear' }), ...definedOverrides } : undefined;
 		const rgba: [number, number, number, number] = source?.baseColorRgba || [0.78, 0.78, 0.76, 1];
 		const colorSpace = source?.colorSpace === 'srgb' ? SRGBColorSpace : LinearSRGBColorSpace;
-		const opacity = clamp01((source?.opacity ?? 1) * (rgba[3] ?? 1));
+		// The colour alpha of a textured SketchUp material is the average alpha of its picture (or a meaningless 0), not see-through-ness.
+		const opacity = clamp01(source?.opacity ?? rgba[3] ?? 1);
+		// Leaves, fences and the like are holes in the picture: cut them out at half, as the GLB exporter does. JPEG has no holes.
+		const cutout = Boolean(source?.textureAsset) && !/\.jpe?g$/i.test(source!.textureAsset!);
 		const map = source?.textureAsset ? this.assets.getTexture(source.textureAsset) : null;
 		if (source?.textureAsset && !map && !this.missingAssets.has(source.textureAsset)) {
 			this.missingAssets.add(source.textureAsset);
@@ -116,6 +119,7 @@ export class RuntimeMaterialCache {
 			opacity,
 			transparent: opacity < 1,
 			depthWrite: opacity > 0.35,
+			alphaTest: cutout ? 0.5 * opacity : 0,
 			side: side === 'front' ? FrontSide : side === 'back' ? BackSide : DoubleSide
 		});
 
