@@ -1,0 +1,8 @@
+{
+  "name": "@sibambo/study-images",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SIB-R1-ITCON-001 WP7 blinded architect-study images: same camera, viewport and lighting for every format.",
+  "scripts": { "test": "bun test ./test" }
+}

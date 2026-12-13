@@ -39,6 +39,10 @@ jobs:
       - run: bun test ./test
         working-directory: tooling/fidelity
       - run: bunx --no-install tsc -p .
+        working-directory: tooling/study-images
+      - run: bun test ./test
+        working-directory: tooling/study-images
+      - run: bunx --no-install tsc -p .
         working-directory: tooling/load-harness
       - run: bun run build
       - run: bun test ./test
