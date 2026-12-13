@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BomcLoader } from './bomc-loader.js';
 import { crc32 } from './container.js';
+import { Matrix4, Vector3 } from 'three';
 import { BOMC_MAGIC, BOMC_SECTION } from './types.js';
 import type { GeometryPreparationProgress } from '@sibambo/scene-runtime';
 
@@ -31,9 +32,23 @@ describe('BOMC Solid preparation progress', () => {
 	});
 });
 
+test('a mirrored copy keeps its front faces in front', async () => {
+	for (const scaleX of [1, -1]) {
+		const { preparedRuntimeScene } = await new BomcLoader().load(buildBomc(1, scaleX), 'mirror.bomc');
+		const [group] = preparedRuntimeScene.groups;
+		const { positions, normals } = preparedRuntimeScene.meshes[0];
+		const matrix = new Matrix4().fromArray(group.matrices);
+		expect(Math.sign(matrix.determinant())).toBe(scaleX);
+		const [a, b, c] = [0, 1, 2].map((corner) => new Vector3().fromArray(positions, group.indices[corner] * 3).applyMatrix4(matrix));
+		const winding = b.sub(a).cross(c.sub(a));
+		const outward = new Vector3().fromArray(normals!, group.indices[0] * 3).applyMatrix4(matrix);
+		expect(winding.dot(outward)).toBeGreaterThan(0);
+	}
+});
+
 type Section = { type: number; bytes: Uint8Array; count: number };
 
-function buildBomc(profile: 1 | 2) {
+function buildBomc(profile: 1 | 2, scaleX = 1) {
 	const strings = stringSection(['model', 'tiny.bomc']);
 	const positions = positionBlock(packF32([0, 0, 0, 2, 0, 0, 0, 2, 0]));
 	const topology = concat(Uint8Array.of(1, 0, 0, 0), packU32([3, 3, 3, 3]), varuint(0), varuint(2), varuint(2), varuint(0), varuint(2), varuint(2));
@@ -81,7 +96,7 @@ function buildBomc(profile: 1 | 2) {
 		{ type: BOMC_SECTION.NORMALS, bytes: genericCodec(3, packF64([0, 0, 1])), count: 1 },
 		{ type: BOMC_SECTION.DEFINITIONS, bytes: definitions, count: 1 },
 		{ type: BOMC_SECTION.INSTANCES, bytes: instances, count: 1 },
-		{ type: BOMC_SECTION.TRANSFORMS, bytes: genericCodec(5, Uint8Array.of(0)), count: 1 },
+		{ type: BOMC_SECTION.TRANSFORMS, bytes: scaleX === 1 ? genericCodec(5, Uint8Array.of(0)) : genericCodec(3, packF32([0, 0, 0, 0, 0, 0, 1, scaleX, 1, 1])), count: 1 },
 		{ type: BOMC_SECTION.COVERAGE, bytes: packU32([1, 1, 0, 0, 0, 0]), count: 1 },
 		{ type: BOMC_SECTION.ENCODING_CONTRACT, bytes: contract, count: 1 }
 	]));
