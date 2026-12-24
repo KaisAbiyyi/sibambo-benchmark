@@ -1,3 +1,4 @@
+import { uprightLegacyWebRoot } from './legacy-web-root';
 import { Box3, Matrix4, Sphere, Vector3 } from 'three';
 import type { Bounds3, ClipPlaneRecord, PartKey, Point3, RenderFaceRecord as FaceRecord, SceneProfile, SurfaceKey } from '@sibambo/contracts';
 import type { PreparedRuntimeEdgeSet, PreparedRuntimeGeometryGroup, PreparedRuntimeGeometryMesh, PreparedRuntimeGeometryScene } from '@sibambo/scene-runtime/types';
@@ -131,6 +132,7 @@ export class BomcLoader {
 		const definitions = await decodeReleased(container, BOMC_SECTION.DEFINITIONS, (bytes) => decodeDefinitions(bytes, strings, model.counts.definitions));
 		const instances = await decodeReleased(container, BOMC_SECTION.INSTANCES, (bytes) => decodeInstances(bytes, strings, model.counts.instances));
 		const { transforms } = await decodeReleased(container, BOMC_SECTION.TRANSFORMS, (bytes) => decodeTransformSection(bytes, model.counts.transforms));
+		await uprightLegacyWebRoot(container, transforms, instances, model.rootNode);
 		for (let index = 0; index < instances.length; index += 1) {
 			const owner = instances[index].owner;
 			if (owner !== MISSING) {
